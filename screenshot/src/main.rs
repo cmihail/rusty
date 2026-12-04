@@ -24,6 +24,10 @@ fn main() -> glib::ExitCode {
         notify::run_notification(kind, &output_file);
         return glib::ExitCode::SUCCESS;
     }
+    if is_focused_monitor_args(std::env::args().skip(1)) {
+        take_focused_monitor_screenshot();
+        return glib::ExitCode::SUCCESS;
+    }
 
     let app = Application::builder().application_id(APP_ID).build();
 

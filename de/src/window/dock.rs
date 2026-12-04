@@ -140,6 +140,78 @@ pub fn in_dock_area(
     }
 }
 
+/// Identifies a monitor model, so its dock position survives reconnecting it to another port.
+pub fn monitor_key(manufacturer: Option<&str>, model: Option<&str>, connector: &str) -> String {
+    let parts: Vec<&str> = [manufacturer, model]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    if parts.is_empty() {
+        connector.to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
+/// The built-in panel, or the first monitor when there is none.
+pub fn main_connector(connectors: &[String]) -> Option<&str> {
+    let internal = |connector: &&String| {
+        ["eDP", "LVDS", "DSI"]
+            .iter()
+            .any(|prefix| connector.starts_with(prefix))
+    };
+    connectors
+        .iter()
+        .find(internal)
+        .or_else(|| connectors.iter().find(|connector| !connector.is_empty()))
+        .map(String::as_str)
+}
+
+fn connector_of(monitor: &Monitor) -> String {
+    monitor
+        .connector()
+        .map(|s| s.to_string())
+        .unwrap_or_default()
+}
+
+/// The dock position configured for `monitor`.
+pub fn monitor_dock_position(monitor: &Monitor) -> DockPosition {
+    let (key, is_main) = monitor_identity(monitor);
+    Config::instance().dock_position_for(&key, is_main)
+}
+
+fn monitor_identity(monitor: &Monitor) -> (String, bool) {
+    let connector = connector_of(monitor);
+    let manufacturer = monitor.manufacturer();
+    let model = monitor.model();
+    let key = monitor_key(manufacturer.as_deref(), model.as_deref(), &connector);
+    let connectors: Vec<String> = monitor
+        .display()
+        .monitors()
+        .iter::<Monitor>()
+        .flatten()
+        .map(|monitor| connector_of(&monitor))
+        .collect();
+    let is_main = main_connector(&connectors) == Some(connector.as_str());
+    (key, is_main)
+}
+
+/// Calls `changed` whenever a monitor's dock position may have changed: on config edits, and
+/// on hotplug, which can change the main monitor.
+pub fn connect_position_changes(monitor: &Monitor, changed: impl Fn() + 'static) {
+    let changed = Rc::new(changed);
+    for property in ["dock-position", "dock-positions"] {
+        let changed = changed.clone();
+        Config::instance().connect_notify_local(Some(property), move |_, _| changed());
+    }
+    monitor
+        .display()
+        .monitors()
+        .connect_items_changed(move |_, _, _, _| changed());
+}
+
 pub fn dock_edge(position: DockPosition) -> Edge {
     match position {
         DockPosition::Top => Edge::Top,
@@ -315,6 +387,7 @@ struct DockState {
     handle: DrawingArea,
     monitor: Monitor,
     connector: String,
+    position: Cell<DockPosition>,
     hide_generation: Cell<u64>,
     show_generation: Cell<u64>,
     show_pending: Cell<bool>,
@@ -334,18 +407,15 @@ pub struct Dock {
 
 impl Dock {
     pub fn new(app: &gtk4::Application, monitor: &Monitor, status: Widget) -> Self {
-        let connector = monitor
-            .connector()
-            .map(|s| s.to_string())
-            .unwrap_or_default();
+        let connector = connector_of(monitor);
+        let position = monitor_dock_position(monitor);
 
-        let window = Self::layer_window(app, monitor, "Dock");
+        let window = Self::layer_window(app, monitor, "Dock", position);
         let items = Box::new(Orientation::Horizontal, 6);
         items.add_css_class("DockItems");
         window.set_child(Some(&items));
 
         let handle = DrawingArea::new();
-        handle.set_draw_func(draw_handle);
 
         let state = Rc::new(DockState {
             window,
@@ -356,6 +426,7 @@ impl Dock {
             handle,
             monitor: monitor.clone(),
             connector,
+            position: Cell::new(position),
             hide_generation: Cell::new(0),
             show_generation: Cell::new(0),
             show_pending: Cell::new(false),
@@ -368,6 +439,7 @@ impl Dock {
             layout_toggle: RefCell::new(None),
         });
 
+        connect_handle_draw(&state);
         let trigger = Self::create_trigger(app, monitor, &state);
         apply_position(&state);
         rebuild(&state);
@@ -399,7 +471,12 @@ impl Dock {
         }
     }
 
-    fn layer_window(app: &gtk4::Application, monitor: &Monitor, name: &str) -> ApplicationWindow {
+    fn layer_window(
+        app: &gtk4::Application,
+        monitor: &Monitor,
+        name: &str,
+        position: DockPosition,
+    ) -> ApplicationWindow {
         // Without a tiny default size GTK falls back to 200x200 and the window never shrinks.
         let window = ApplicationWindow::builder()
             .application(app)
@@ -410,14 +487,11 @@ impl Dock {
 
         window.init_layer_shell();
         window.set_layer(Layer::Overlay);
-        window.set_anchor(dock_edge(Config::instance().dock_position()), true);
+        window.set_anchor(dock_edge(position), true);
         window.set_monitor(Some(monitor));
         window.set_keyboard_mode(KeyboardMode::None);
         window.set_exclusive_zone(0);
-        window.set_namespace(Some(&layer_namespace(
-            name,
-            Config::instance().dock_position(),
-        )));
+        window.set_namespace(Some(&layer_namespace(name, position)));
         window.add_css_class(name);
         window
     }
@@ -427,7 +501,7 @@ impl Dock {
         monitor: &Monitor,
         state: &Rc<DockState>,
     ) -> ApplicationWindow {
-        let trigger = Self::layer_window(app, monitor, "DockTrigger");
+        let trigger = Self::layer_window(app, monitor, "DockTrigger", state.position.get());
         trigger.set_child(Some(&state.handle));
 
         update_handle(state);
@@ -530,8 +604,12 @@ impl Dock {
             }
         });
         let weak = Rc::downgrade(state);
-        Config::instance().connect_notify_local(Some("dock-position"), move |_, _| {
-            if let Some(state) = weak.upgrade() {
+        connect_position_changes(&state.monitor, move || {
+            let Some(state) = weak.upgrade() else {
+                return;
+            };
+            let position = monitor_dock_position(&state.monitor);
+            if state.position.replace(position) != position {
                 apply_position(&state);
                 rebuild(&state);
                 // Hyprland reads the namespace, and so the slide direction, only on map.
@@ -584,7 +662,7 @@ pub fn layer_namespace(name: &str, position: DockPosition) -> String {
 
 /// Anchors the dock and its handle to the configured edge and lays the items out along it.
 fn apply_position(state: &DockState) {
-    let position = Config::instance().dock_position();
+    let position = state.position.get();
     let mut windows = vec![(state.window.clone(), "Dock")];
     if let Some(trigger) = state
         .handle
@@ -646,7 +724,22 @@ fn update_handle(state: &DockState) {
     state.handle.queue_draw();
 }
 
-fn draw_handle(area: &DrawingArea, cr: &gtk4::cairo::Context, width: i32, height: i32) {
+fn connect_handle_draw(state: &Rc<DockState>) {
+    let weak = Rc::downgrade(state);
+    state.handle.set_draw_func(move |area, cr, width, height| {
+        if let Some(state) = weak.upgrade() {
+            draw_handle(area, cr, width, height, state.position.get());
+        }
+    });
+}
+
+fn draw_handle(
+    area: &DrawingArea,
+    cr: &gtk4::cairo::Context,
+    width: i32,
+    height: i32,
+    position: DockPosition,
+) {
     let classes = area.css_classes();
     let name = classes.first().map_or(HANDLE_COLOR, |name| name.as_str());
     // GtkWidget::color needs GTK 4.10, so the color comes from the theme by name.
@@ -654,7 +747,6 @@ fn draw_handle(area: &DrawingArea, cr: &gtk4::cairo::Context, width: i32, height
         log::warn!("dock: the theme defines no {}", name);
         return;
     };
-    let position = Config::instance().dock_position();
     let (width, height) = if position.is_horizontal() {
         (width as f64, height as f64)
     } else {
@@ -820,7 +912,7 @@ fn in_monitor_area(state: &DockState, cursor: (i32, i32), size: (i32, i32)) -> b
         geometry.width(),
         geometry.height(),
     );
-    in_dock_area(cursor, monitor, size, Config::instance().dock_position())
+    in_dock_area(cursor, monitor, size, state.position.get())
 }
 
 /// The status widget stays in place so the control center open on it is not closed. An open
@@ -1198,12 +1290,13 @@ fn idle_menu(state: &Rc<DockState>, id: &str) -> Widget {
 
 /// The dock's edges, with the current one accented.
 fn position_menu(state: &Rc<DockState>) -> Widget {
-    let current = Config::instance().dock_position();
+    let current = state.position.get();
     let actions: Vec<Button> = DockPosition::ALL
         .into_iter()
         .map(|position| {
+            let monitor = state.monitor.clone();
             let button = menu_action(state, position_icon(position), true, move || {
-                save_position(position)
+                save_position(&monitor, position)
             });
             if position == current {
                 button.add_css_class("current");
@@ -1214,8 +1307,9 @@ fn position_menu(state: &Rc<DockState>) -> Widget {
     menu(&actions)
 }
 
-fn save_position(position: DockPosition) {
-    if let Err(e) = Config::instance().set_dock_position(position) {
+fn save_position(monitor: &Monitor, position: DockPosition) {
+    let (key, is_main) = monitor_identity(monitor);
+    if let Err(e) = Config::instance().set_dock_position_for(&key, is_main, position) {
         log::warn!("dock: failed to save the dock position: {}", e);
     }
 }
@@ -1255,7 +1349,7 @@ fn save_pins(pinned: Vec<String>) {
 /// section to unpin.
 fn connect_pin_drag(state: &Rc<DockState>, item: &Widget, id: &str) {
     item.add_controller(pin_drag_source(state, item, id));
-    item.add_controller(pin_drop_target(id));
+    item.add_controller(pin_drop_target(state, id));
 }
 
 fn pin_drag_source(state: &Rc<DockState>, item: &Widget, id: &str) -> DragSource {
@@ -1288,20 +1382,25 @@ fn pin_drag_source(state: &Rc<DockState>, item: &Widget, id: &str) -> DragSource
     source
 }
 
-fn pin_drop_target(id: &str) -> DropTarget {
+fn pin_drop_target(state: &Rc<DockState>, id: &str) -> DropTarget {
     let target = DropTarget::new(glib::Type::STRING, DragAction::MOVE);
-    target.connect_motion(|target, x, y| {
-        mark_drop_side(target, Some(drops_after(target, x, y)));
+    let weak = Rc::downgrade(state);
+    target.connect_motion(move |target, x, y| {
+        if let Some(state) = weak.upgrade() {
+            let after = drops_after(target, x, y, state.position.get());
+            mark_drop_side(target, Some(after));
+        }
         DragAction::MOVE
     });
     target.connect_leave(|target| mark_drop_side(target, None));
     let id = id.to_string();
+    let weak = Rc::downgrade(state);
     target.connect_drop(move |target, value, x, y| {
         mark_drop_side(target, None);
-        let Ok(dragged) = value.get::<String>() else {
+        let (Some(state), Ok(dragged)) = (weak.upgrade(), value.get::<String>()) else {
             return false;
         };
-        let after = drops_after(target, x, y);
+        let after = drops_after(target, x, y, state.position.get());
         save_pins(moved_pin(
             Config::instance().dock_pinned(),
             &dragged,
@@ -1314,9 +1413,9 @@ fn pin_drop_target(id: &str) -> DropTarget {
 }
 
 /// Past the middle of the item along the dock.
-fn drops_after(target: &DropTarget, x: f64, y: f64) -> bool {
+fn drops_after(target: &DropTarget, x: f64, y: f64, position: DockPosition) -> bool {
     target.widget().is_some_and(|item| {
-        if Config::instance().dock_position().is_horizontal() {
+        if position.is_horizontal() {
             x > f64::from(item.width()) / 2.0
         } else {
             y > f64::from(item.height()) / 2.0
@@ -1365,7 +1464,7 @@ fn after_pinned(state: &DockState, x: f64, y: f64) -> bool {
     else {
         return false;
     };
-    if Config::instance().dock_position().is_horizontal() {
+    if state.position.get().is_horizontal() {
         x > f64::from(bounds.x() + bounds.width())
     } else {
         y > f64::from(bounds.y() + bounds.height())
@@ -1503,7 +1602,7 @@ fn open_popover(state: &Rc<DockState>, button: &Button, content: Widget, interac
         .can_target(interactive)
         .autohide(false)
         .has_arrow(true)
-        .position(popover_side(Config::instance().dock_position()))
+        .position(popover_side(state.position.get()))
         .build();
     popover.add_css_class("DockMenu");
 

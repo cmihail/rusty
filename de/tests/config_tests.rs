@@ -1,3 +1,4 @@
+use rusty_de::config::with_dock_monitor_position;
 use rusty_de::config::{moved_pin, toggled_pin, with_dock_pinned, with_dock_position};
 use rusty_de::config::{ConfigData, DockPosition};
 
@@ -271,4 +272,85 @@ fn test_with_dock_position_replaces_the_position_in_place() {
     let updated = with_dock_position(contents, DockPosition::Right).unwrap();
 
     assert_eq!(updated, "[dock]\n# edge\nposition = \"right\"\n");
+}
+
+const DELL: &str = "Dell Inc. DELL U2723QE";
+
+fn dock_config(contents: &str) -> ConfigData {
+    toml::from_str(contents).unwrap()
+}
+
+fn with_dell_entry() -> String {
+    format!("[dock]\nposition = \"left\"\n\n[dock.positions]\n\"{DELL}\" = \"top\"\n")
+}
+
+#[test]
+fn test_no_dock_config_puts_every_dock_at_the_bottom() {
+    let config = dock_config("");
+
+    assert_eq!(
+        config.dock.position_for("eDP-1", true),
+        DockPosition::Bottom
+    );
+    assert_eq!(config.dock.position_for(DELL, false), DockPosition::Bottom);
+}
+
+#[test]
+fn test_extra_monitors_follow_the_main_one_unless_set() {
+    let config = dock_config(&with_dell_entry());
+
+    assert_eq!(config.dock.position_for(DELL, false), DockPosition::Top);
+    assert_eq!(config.dock.position_for("LG", false), DockPosition::Left);
+}
+
+#[test]
+fn test_main_monitor_ignores_its_extra_entry() {
+    let config = dock_config(&with_dell_entry());
+
+    assert_eq!(config.dock.position_for(DELL, true), DockPosition::Left);
+}
+
+#[test]
+fn test_set_position_for_main_moves_extras_without_an_entry() {
+    let mut config = dock_config("");
+    config.dock.set_position_for(DELL, false, DockPosition::Top);
+
+    config
+        .dock
+        .set_position_for("BOE", true, DockPosition::Right);
+
+    assert_eq!(config.dock.position_for(DELL, false), DockPosition::Top);
+    assert_eq!(config.dock.position_for("LG", false), DockPosition::Right);
+}
+
+#[test]
+fn test_set_position_for_extra_equal_to_main_drops_the_entry() {
+    let mut config = dock_config("");
+    config.dock.set_position_for(DELL, false, DockPosition::Top);
+
+    config
+        .dock
+        .set_position_for(DELL, false, DockPosition::Bottom);
+    config
+        .dock
+        .set_position_for("BOE", true, DockPosition::Left);
+
+    assert!(config.dock.positions.is_empty());
+    assert_eq!(config.dock.position_for(DELL, false), DockPosition::Left);
+}
+
+#[test]
+fn test_with_dock_monitor_position_adds_a_quoted_entry_and_keeps_comments() {
+    let contents = "# mine\n[dock]\nposition = \"left\"\n";
+
+    let updated = with_dock_monitor_position(contents, DELL, Some(DockPosition::Top)).unwrap();
+
+    assert_eq!(updated, format!("# mine\n{}", with_dell_entry()));
+}
+
+#[test]
+fn test_with_dock_monitor_position_removes_the_entry_and_empty_table() {
+    let updated = with_dock_monitor_position(&with_dell_entry(), DELL, None).unwrap();
+
+    assert_eq!(updated, "[dock]\nposition = \"left\"\n");
 }

@@ -6,6 +6,7 @@ use rusty_de::window::dock::{dock_entries, in_dock_area, is_notified, notificati
 use rusty_de::window::dock::{dock_orientation, handle_matrix, layer_namespace, popover_side};
 use rusty_de::window::dock::{handle_color, handle_curve, launcher_icon, track_urgent};
 use rusty_de::window::dock::{layout_icon, toggled_layout};
+use rusty_de::window::dock::{main_connector, monitor_key};
 use rusty_de::window::dock::{pin_entries, PinnedSlot};
 use rusty_de::window::dock::{workspace_badge, MINIMIZED_WORKSPACE};
 use std::collections::HashSet;
@@ -489,4 +490,39 @@ fn test_layer_namespace_names_the_edge() {
         layer_namespace("DockTrigger", DockPosition::Top),
         "DockTrigger-top"
     );
+}
+
+fn connectors(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| name.to_string()).collect()
+}
+
+#[test]
+fn test_main_connector_prefers_the_built_in_panel() {
+    assert_eq!(
+        main_connector(&connectors(&["DP-3", "eDP-1"])),
+        Some("eDP-1")
+    );
+    assert_eq!(
+        main_connector(&connectors(&["HDMI-A-1", "DSI-1"])),
+        Some("DSI-1")
+    );
+}
+
+#[test]
+fn test_main_connector_falls_back_to_the_first_monitor() {
+    assert_eq!(
+        main_connector(&connectors(&["", "DP-3", "DP-4"])),
+        Some("DP-3")
+    );
+    assert_eq!(main_connector(&[]), None);
+}
+
+#[test]
+fn test_monitor_key_uses_make_and_model_then_connector() {
+    assert_eq!(
+        monitor_key(Some("Dell Inc."), Some("DELL U2723QE"), "DP-3"),
+        "Dell Inc. DELL U2723QE"
+    );
+    assert_eq!(monitor_key(None, Some(" U2723QE "), "DP-3"), "U2723QE");
+    assert_eq!(monitor_key(Some(""), None, "DP-3"), "DP-3");
 }

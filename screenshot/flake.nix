@@ -56,7 +56,7 @@
           # Ensure GTK4 schemas are available
           preFixup = ''
             gappsWrapperArgs+=(
-              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.grim pkgs.slurp pkgs.wf-recorder ]}
+              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.grim pkgs.slurp pkgs.wf-recorder pkgs.wl-clipboard ]}
             )
           '';
 
@@ -76,6 +76,7 @@
             grim
             slurp
             libnotify
+            wl-clipboard
           ]);
 
           shellHook = ''

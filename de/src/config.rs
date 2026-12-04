@@ -4,6 +4,7 @@ use glib::Object;
 use gtk4::glib;
 use serde::Deserialize;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
@@ -20,8 +21,35 @@ pub struct DockConfig {
     /// Desktop entry ids, without `.desktop`, in dock order.
     #[serde(default)]
     pub pinned: Vec<String>,
+    /// The main monitor's position, and the default for the other monitors.
     #[serde(default)]
     pub position: DockPosition,
+    /// Positions of the other monitors, by monitor key, where they differ from the main one.
+    #[serde(default)]
+    pub positions: HashMap<String, DockPosition>,
+}
+
+impl DockConfig {
+    pub fn position_for(&self, monitor_key: &str, is_main: bool) -> DockPosition {
+        if is_main {
+            return self.position;
+        }
+        self.positions
+            .get(monitor_key)
+            .copied()
+            .unwrap_or(self.position)
+    }
+
+    /// An entry equal to the main position is dropped, so the monitor follows the main one.
+    pub fn set_position_for(&mut self, monitor_key: &str, is_main: bool, position: DockPosition) {
+        if is_main {
+            self.position = position;
+        } else if position == self.position {
+            self.positions.remove(monitor_key);
+        } else {
+            self.positions.insert(monitor_key.to_string(), position);
+        }
+    }
 }
 
 /// The screen edge the dock sits on.
@@ -108,11 +136,31 @@ impl Config {
         self.imp().dock_position.get()
     }
 
-    /// Writes the dock position to the config file, keeping the rest of it as it is.
-    pub fn set_dock_position(&self, position: DockPosition) -> Result<(), String> {
-        Self::write(with_dock_position(&Self::read_file()?, position)?)?;
+    pub fn dock_positions(&self) -> HashMap<String, DockPosition> {
+        self.imp().dock_positions.borrow().clone()
+    }
+
+    pub fn dock_position_for(&self, monitor_key: &str, is_main: bool) -> DockPosition {
+        self.current().dock.position_for(monitor_key, is_main)
+    }
+
+    /// Writes the monitor's dock position to the config file, keeping the rest of it as it is.
+    pub fn set_dock_position_for(
+        &self,
+        monitor_key: &str,
+        is_main: bool,
+        position: DockPosition,
+    ) -> Result<(), String> {
         let mut config = self.current();
-        config.dock.position = position;
+        config.dock.set_position_for(monitor_key, is_main, position);
+        let contents = Self::read_file()?;
+        let contents = if is_main {
+            with_dock_position(&contents, position)?
+        } else {
+            let entry = config.dock.positions.get(monitor_key).copied();
+            with_dock_monitor_position(&contents, monitor_key, entry)?
+        };
+        Self::write(contents)?;
         self.apply(config);
         Ok(())
     }
@@ -122,6 +170,7 @@ impl Config {
             dock: DockConfig {
                 pinned: self.dock_pinned(),
                 position: self.dock_position(),
+                positions: self.dock_positions(),
             },
             bluetooth: BluetoothConfig {
                 expected_devices: self.bluetooth_expected_devices(),
@@ -171,6 +220,10 @@ impl Config {
             self.imp().dock_position.set(config.dock.position);
             self.notify("dock-position");
         }
+        if self.dock_positions() != config.dock.positions {
+            *self.imp().dock_positions.borrow_mut() = config.dock.positions;
+            self.notify("dock-positions");
+        }
     }
 
     pub fn config_path() -> PathBuf {
@@ -190,15 +243,53 @@ pub fn with_dock_position(contents: &str, position: DockPosition) -> Result<Stri
     with_dock_value(contents, "position", position.as_str().into())
 }
 
-fn with_dock_value(contents: &str, key: &str, value: toml_edit::Value) -> Result<String, String> {
-    let mut document = contents
+/// `contents` with `[dock.positions]` set to `position` for `monitor_key`, or without the
+/// monitor's entry when `position` is `None`.
+pub fn with_dock_monitor_position(
+    contents: &str,
+    monitor_key: &str,
+    position: Option<DockPosition>,
+) -> Result<String, String> {
+    let mut document = parse(contents)?;
+    let dock = dock_table(&mut document)?;
+    let positions = dock
+        .entry("positions")
+        .or_insert_with(toml_edit::table)
+        .as_table_like_mut()
+        .ok_or("dock.positions in the config is not a table")?;
+    match position {
+        Some(position) => {
+            positions.insert(monitor_key, toml_edit::value(position.as_str()));
+        }
+        None => {
+            positions.remove(monitor_key);
+        }
+    }
+    if positions.is_empty() {
+        dock.remove("positions");
+    }
+    Ok(document.to_string())
+}
+
+fn parse(contents: &str) -> Result<toml_edit::DocumentMut, String> {
+    contents
         .parse::<toml_edit::DocumentMut>()
-        .map_err(|e| format!("invalid config: {}", e))?;
-    let dock = document
+        .map_err(|e| format!("invalid config: {}", e))
+}
+
+fn dock_table(
+    document: &mut toml_edit::DocumentMut,
+) -> Result<&mut dyn toml_edit::TableLike, String> {
+    document
         .entry("dock")
         .or_insert_with(toml_edit::table)
         .as_table_like_mut()
-        .ok_or("dock in the config is not a table")?;
+        .ok_or_else(|| "dock in the config is not a table".to_string())
+}
+
+fn with_dock_value(contents: &str, key: &str, value: toml_edit::Value) -> Result<String, String> {
+    let mut document = parse(contents)?;
+    let dock = dock_table(&mut document)?;
     match dock.get_mut(key) {
         Some(item) => *item = toml_edit::value(value),
         None => {
@@ -248,6 +339,7 @@ mod imp {
         pub bluetooth_expected_devices: RefCell<Vec<ExpectedDevice>>,
         pub dock_pinned: RefCell<Vec<String>>,
         pub dock_position: Cell<DockPosition>,
+        pub dock_positions: RefCell<HashMap<String, DockPosition>>,
     }
 
     impl Default for Config {
@@ -256,6 +348,7 @@ mod imp {
                 bluetooth_expected_devices: RefCell::new(Vec::new()),
                 dock_pinned: RefCell::new(Vec::new()),
                 dock_position: Cell::new(DockPosition::default()),
+                dock_positions: RefCell::new(HashMap::new()),
             }
         }
     }
@@ -274,6 +367,7 @@ mod imp {
             *self.bluetooth_expected_devices.borrow_mut() = config.bluetooth.expected_devices;
             *self.dock_pinned.borrow_mut() = config.dock.pinned;
             self.dock_position.set(config.dock.position);
+            *self.dock_positions.borrow_mut() = config.dock.positions;
         }
 
         fn properties() -> &'static [ParamSpec] {
@@ -289,6 +383,9 @@ mod imp {
                     glib::ParamSpecString::builder("dock-position")
                         .read_only()
                         .build(),
+                    glib::ParamSpecString::builder("dock-positions")
+                        .read_only()
+                        .build(),
                 ]
             })
         }
@@ -300,6 +397,7 @@ mod imp {
                 }
                 "dock-pinned" => format!("{:?}", self.dock_pinned.borrow()).to_value(),
                 "dock-position" => self.dock_position.get().as_str().to_value(),
+                "dock-positions" => format!("{:?}", self.dock_positions.borrow()).to_value(),
                 _ => unimplemented!(),
             }
         }

@@ -10,7 +10,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::config::Config;
 use crate::service::audio::Audio;
 use crate::service::battery::Battery;
 use crate::service::bluetooth::Bluetooth;
@@ -18,7 +17,7 @@ use crate::service::network::{Network, NetworkState};
 use crate::service::notifications::Notifications;
 use crate::widget::circular_progress::CircularProgress;
 use crate::widget::control_center::ControlCenter;
-use crate::window::dock::{popover_side, Dock};
+use crate::window::dock::{connect_position_changes, monitor_dock_position, popover_side, Dock};
 use crate::window::status_tooltip;
 
 const CIRCULAR_SIZE: i32 = 17;
@@ -105,8 +104,8 @@ impl Bar {
         popover.set_child(Some(control_center.widget()));
         bar_button.set_popover(Some(&popover));
 
-        let dock_button = Self::create_dock_status();
-        Self::share_popover(&popover, &bar_button, &dock_button);
+        let dock_button = Self::create_dock_status(monitor);
+        Self::share_popover(&popover, &bar_button, &dock_button, monitor);
         let dock = Rc::new(Dock::new(app, monitor, dock_button.clone().upcast()));
 
         Self::connect_popover_visibility(&popover, &window, &dock_button, &control_center, &dock);
@@ -313,7 +312,7 @@ impl Bar {
         container
     }
 
-    fn create_dock_status() -> MenuButton {
+    fn create_dock_status(monitor: &Monitor) -> MenuButton {
         let status = Grid::new();
         status.set_row_spacing(DOCK_STATUS_SPACING as u32);
         status.set_column_spacing(DOCK_STATUS_SPACING as u32);
@@ -331,16 +330,16 @@ impl Bar {
         button.add_css_class("DockStatus");
         button.set_halign(Align::Center);
         button.set_valign(Align::Center);
-        Self::follow_dock_position(&button);
+        Self::follow_dock_position(&button, monitor);
         button.set_child(Some(&status));
         status_tooltip::connect(&button);
         button
     }
 
     /// set_popover takes the popover's position from the direction, overriding set_position.
-    fn follow_dock_position(button: &MenuButton) {
-        let update = |button: &MenuButton| {
-            let direction = match popover_side(Config::instance().dock_position()) {
+    fn follow_dock_position(button: &MenuButton, monitor: &Monitor) {
+        let update = |button: &MenuButton, monitor: &Monitor| {
+            let direction = match popover_side(monitor_dock_position(monitor)) {
                 PositionType::Top => ArrowType::Up,
                 PositionType::Bottom => ArrowType::Down,
                 PositionType::Left => ArrowType::Left,
@@ -348,17 +347,23 @@ impl Bar {
             };
             button.set_direction(direction);
         };
-        update(button);
+        update(button, monitor);
         let weak = button.downgrade();
-        Config::instance().connect_notify_local(Some("dock-position"), move |_, _| {
+        let owner = monitor.clone();
+        connect_position_changes(monitor, move || {
             if let Some(button) = weak.upgrade() {
-                update(&button);
+                update(&button, &owner);
             }
         });
     }
 
     /// One control center per monitor, moved to whichever button is clicked so it opens there.
-    fn share_popover(popover: &Popover, bar_button: &MenuButton, dock_button: &MenuButton) {
+    fn share_popover(
+        popover: &Popover,
+        bar_button: &MenuButton,
+        dock_button: &MenuButton,
+        monitor: &Monitor,
+    ) {
         bar_button.set_create_popup_func(clone!(
             #[weak]
             popover,
@@ -375,9 +380,11 @@ impl Bar {
             popover,
             #[weak]
             bar_button,
+            #[strong]
+            monitor,
             move |dock_button| {
                 bar_button.set_popover(None::<&Popover>);
-                popover.set_position(popover_side(Config::instance().dock_position()));
+                popover.set_position(popover_side(monitor_dock_position(&monitor)));
                 dock_button.set_popover(Some(&popover));
             }
         ));

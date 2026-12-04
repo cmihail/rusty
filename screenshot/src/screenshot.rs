@@ -184,7 +184,16 @@ pub fn show_notification(output_file: &str) {
     let body = format!("Saved to {}", output_file);
 
     if let Ok(output) = Command::new("notify-send")
-        .args(["-A", "File", "-A", "Directory", "Screenshot taken", &body])
+        .args([
+            "-A",
+            "File",
+            "-A",
+            "Directory",
+            "-A",
+            "Copy",
+            "Screenshot taken",
+            &body,
+        ])
         .output()
     {
         if let Ok(response) = String::from_utf8(output.stdout) {
@@ -202,10 +211,34 @@ pub fn show_notification(output_file: &str) {
                     );
                     let _ = Command::new("xdg-open").arg(screenshots_dir).spawn();
                 }
+                "2" => copy_to_clipboard(output_file),
                 _ => {}
             }
         }
     }
+}
+
+fn copy_to_clipboard(output_file: &str) {
+    let Ok(file) = std::fs::File::open(output_file) else {
+        eprintln!("Failed to open {} for copying", output_file);
+        return;
+    };
+    if let Err(e) = Command::new("wl-copy")
+        .args(["--type", "image/png"])
+        .stdin(file)
+        .status()
+    {
+        eprintln!("Failed to run wl-copy: {}", e);
+    }
+}
+
+/// Skips the menu and captures the focused monitor straight away.
+pub const FOCUSED_MONITOR_FLAG: &str = "--focused-monitor";
+
+/// Expects argv[0] to already be stripped.
+pub fn is_focused_monitor_args<I: IntoIterator<Item = String>>(args: I) -> bool {
+    let args: Vec<String> = args.into_iter().collect();
+    matches!(args.as_slice(), [flag] if flag == FOCUSED_MONITOR_FLAG)
 }
 
 pub fn take_all_monitors_screenshot() {
@@ -242,6 +275,21 @@ pub fn take_select_area_screenshot() {
 
 #[cfg(test)]
 mod tests {
+    fn to_args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| v.to_string()).collect()
+    }
+
+    #[test]
+    fn test_is_focused_monitor_args_accepts_only_the_flag() {
+        assert!(is_focused_monitor_args(to_args(&["--focused-monitor"])));
+        assert!(!is_focused_monitor_args(to_args(&[])));
+        assert!(!is_focused_monitor_args(to_args(&[
+            "--focused-monitor",
+            "x"
+        ])));
+        assert!(!is_focused_monitor_args(to_args(&["--other"])));
+    }
+
     use super::*;
     use std::env;
 
@@ -488,6 +536,7 @@ mod tests {
             "notify-send",
             "-A 'File'",
             "-A 'Directory'",
+            "-A 'Copy'",
             "'Screenshot taken'",
             test_file,
         ];
@@ -495,13 +544,18 @@ mod tests {
         // We can't directly test show_notification without it actually running,
         // but we can test the format it would generate
         let notification_cmd = format!(
-            "notify-send -A 'File' -A 'Directory' 'Screenshot taken' 'Saved to {}'",
+            "notify-send -A 'File' -A 'Directory' -A 'Copy' 'Screenshot taken' 'Saved to {}'",
             test_file
         );
 
         for element in expected_elements {
             assert!(notification_cmd.contains(element));
         }
+    }
+
+    #[test]
+    fn test_copy_to_clipboard_missing_file_returns_without_running_wl_copy() {
+        copy_to_clipboard("/nonexistent/dir/missing-screenshot.png");
     }
 
     #[test]
