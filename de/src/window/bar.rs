@@ -29,14 +29,21 @@ const NOTIFICATIONS_FULL: usize = 10;
 // Even, so the 12px icon centers on whole pixels inside its ring.
 const BAR_STATUS_SIZE: i32 = 20;
 
-const BAR_ALERT_CLASSES: [&str; 2] = ["Offline", "Notified"];
+const BAR_ALERT_ICON_SIZE: i32 = 12;
+const NOTIFICATIONS_ICON: &str = "preferences-system-notifications-symbolic";
 
-/// The bar's border class, if any. Being offline outranks open notifications.
-pub fn bar_alert_class(online: bool, notifications: usize) -> Option<&'static str> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarAlert {
+    Offline,
+    Notified,
+}
+
+/// The bar's corner alert, if any. Being offline outranks open notifications.
+pub fn bar_alert(online: bool, notifications: usize) -> Option<BarAlert> {
     if !online {
-        Some("Offline")
+        Some(BarAlert::Offline)
     } else if notifications > 0 {
-        Some("Notified")
+        Some(BarAlert::Notified)
     } else {
         None
     }
@@ -154,9 +161,9 @@ impl Bar {
         overlay_box.append(bar_button);
 
         main_overlay.set_child(Some(&overlay_box));
+        main_overlay.add_overlay(&Self::create_alert_icon());
 
         status_tooltip::connect(bar_button);
-        Self::connect_border_alert(bar_button);
 
         window.set_child(Some(&main_overlay));
 
@@ -948,7 +955,7 @@ impl Bar {
         let circular = CircularProgress::new(size, Self::line_width(size), true);
         overlay.set_child(Some(circular.widget()));
 
-        let image = Image::from_icon_name("preferences-system-notifications-symbolic");
+        let image = Image::from_icon_name(NOTIFICATIONS_ICON);
         image.set_pixel_size(size * CIRCULAR_IMAGE_SIZE / CIRCULAR_SIZE);
         overlay.add_overlay(&image);
 
@@ -965,7 +972,7 @@ impl Bar {
         let icon = if Notifications::instance().dont_disturb() {
             "notifications-disabled-symbolic"
         } else {
-            "preferences-system-notifications-symbolic"
+            NOTIFICATIONS_ICON
         };
         image.set_icon_name(Some(icon));
 
@@ -978,37 +985,59 @@ impl Bar {
         circular.set_color(Self::color_with_alpha(image));
     }
 
-    /// Calls `update` now and on every change with the count shown to the user, 0 under DND.
-    /// Colors the bar's border like the dock's hint: warning for notifications, error offline.
-    fn connect_border_alert(bar_button: &MenuButton) {
-        let weak = bar_button.downgrade();
-        let count = Rc::new(Cell::new(0));
-        let update = Rc::new({
-            let count = count.clone();
-            move || {
-                let Some(bar_button) = weak.upgrade() else {
-                    return;
-                };
-                let online = Network::instance().state() == NetworkState::ConnectedGlobal;
-                for class in BAR_ALERT_CLASSES {
-                    bar_button.remove_css_class(class);
-                }
-                if let Some(class) = bar_alert_class(online, count.get()) {
-                    bar_button.add_css_class(class);
-                }
-            }
-        });
+    /// Shows the network icon in the bar's corner when offline, else the notifications icon.
+    fn create_alert_icon() -> Image {
+        let image = Image::new();
+        image.add_css_class("BarAlert");
+        image.set_pixel_size(BAR_ALERT_ICON_SIZE);
+        image.set_halign(Align::End);
+        image.set_valign(Align::Start);
+        image.set_can_target(false);
+        image.set_visible(false);
 
-        Network::instance().connect_notify_local(Some("state"), {
+        let count = Rc::new(Cell::new(0));
+        let update = Rc::new(clone!(
+            #[weak]
+            image,
+            #[strong]
+            count,
+            move || Self::update_alert_icon(&image, count.get())
+        ));
+
+        let network = Network::instance();
+        for property in ["state", "icon-name"] {
             let update = update.clone();
-            move |_, _| update()
-        });
+            network.connect_notify_local(Some(property), move |_, _| update());
+        }
         Self::connect_notification_count(move |notifications| {
             count.set(notifications);
             update();
         });
+
+        image
     }
 
+    fn update_alert_icon(image: &Image, notifications: usize) {
+        let network = Network::instance();
+        let online = network.state() == NetworkState::ConnectedGlobal;
+        image.remove_css_class("Warning");
+        image.remove_css_class("Offline");
+        let alert = bar_alert(online, notifications);
+        match alert {
+            Some(BarAlert::Offline) => {
+                image.set_icon_name(Some(&network.icon_name()));
+                image.add_css_class("Offline");
+            }
+            Some(BarAlert::Notified) => {
+                image.set_icon_name(Some(NOTIFICATIONS_ICON));
+                image.add_css_class("Warning");
+            }
+            None => {}
+        }
+        image.set_visible(alert.is_some());
+    }
+
+    /// Calls `update` now and on every change with the count shown to the user, 0 under DND.
     fn connect_notification_count(update: impl Fn(usize) + 'static) {
         let notifications = Notifications::instance();
 

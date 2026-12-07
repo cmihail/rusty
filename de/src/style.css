@@ -212,11 +212,17 @@ window.Bar menubutton.Bar > button:first-child {
   opacity: 0.9;
 }
 
-window.Bar menubutton.Bar.Notified > button:first-child {
-  border-color: @warning_color;
+window.Bar image.BarAlert {
+  background-color: @theme_bg_color;
+  border: 1px solid currentColor;
+  border-radius: 100px;
+  margin-right: 1px;
+  margin-top: 1px;
+  padding: 0;
 }
 
-window.Bar menubutton.Bar.Offline > button:first-child {
+/* The network icon keeps the bar's color, only its ring shows the error. */
+window.Bar image.BarAlert.Offline {
   border-color: @error_color;
 }
 

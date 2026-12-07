@@ -1,4 +1,4 @@
-use rusty_de::window::bar::{bar_alert_class, notifications_progress};
+use rusty_de::window::bar::{bar_alert, notifications_progress, BarAlert};
 
 #[test]
 fn test_seconds_to_pretty_time() {
@@ -1121,15 +1121,15 @@ fn test_right_stack_battery_highest_priority() {
 }
 
 #[test]
-fn test_bar_alert_class_for_notifications() {
-    assert_eq!(bar_alert_class(true, 0), None);
-    assert_eq!(bar_alert_class(true, 1), Some("Notified"));
+fn test_bar_alert_for_notifications() {
+    assert_eq!(bar_alert(true, 0), None);
+    assert_eq!(bar_alert(true, 1), Some(BarAlert::Notified));
 }
 
 #[test]
-fn test_bar_alert_class_prefers_offline_over_notifications() {
-    assert_eq!(bar_alert_class(false, 0), Some("Offline"));
-    assert_eq!(bar_alert_class(false, 4), Some("Offline"));
+fn test_bar_alert_prefers_offline_over_notifications() {
+    assert_eq!(bar_alert(false, 0), Some(BarAlert::Offline));
+    assert_eq!(bar_alert(false, 4), Some(BarAlert::Offline));
 }
 
 #[test]
