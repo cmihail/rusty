@@ -1,0 +1,520 @@
+//! Daemon that shows the radial menu. The radial-menu Hyprland plugin detects the double click and
+//! sends `open <monitor> <x> <y>` over a datagram socket; the menu is drawn in a full-screen
+//! layer-shell surface on that monitor.
+
+use gtk4::prelude::*;
+use gtk4::{gdk, glib};
+use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
+use std::cell::RefCell;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixDatagram;
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::rc::Rc;
+use std::time::SystemTime;
+
+use rusty_radial_menu::config::{self, Config};
+use rusty_radial_menu::ipc::{self, Message};
+use rusty_radial_menu::layout::{Point, Rect, MAX_ACTIONS};
+use rusty_radial_menu::menu::{Color, Effect, Key, Menu, Style};
+
+const APP_ID: &str = "io.github.cmihail.RustyRadialMenu";
+const NAMESPACE: &str = "rusty-radial-menu";
+
+struct Surface {
+    window: gtk4::ApplicationWindow,
+    area: gtk4::DrawingArea,
+    connector: String,
+}
+
+struct Daemon {
+    app: gtk4::Application,
+    config_path: PathBuf,
+    config: Config,
+    config_mtime: Option<SystemTime>,
+    menu: Option<Menu>,
+    style_key: String,
+    surface: Option<Surface>,
+    ticking: bool,
+    /// Never shown. Its CSS color is the theme's selection color, as the bar uses.
+    theme_probe: gtk4::Label,
+}
+
+type Shared = Rc<RefCell<Daemon>>;
+
+fn now_ms() -> f64 {
+    glib::monotonic_time() as f64 / 1000.0
+}
+
+fn notify(text: &str) {
+    eprintln!("rusty-radial-menu: {text}");
+    let _ = Command::new("notify-send")
+        .args(["Radial menu", text])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(reap);
+}
+
+/// Waits for the child on a thread so it never stays a zombie.
+fn reap(mut child: std::process::Child) {
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+}
+
+/// Runs cmd through sh in its own process group, so it outlives the daemon.
+fn spawn_shell(cmd: &str) {
+    match Command::new("sh")
+        .arg("-c")
+        .arg(cmd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+    {
+        Ok(child) => reap(child),
+        Err(e) => notify(&format!("could not start {cmd}: {e}")),
+    }
+}
+
+/// Tells the plugin which button and window to use. It keeps them until it is unloaded.
+fn push_trigger(config: &Config) {
+    let lua = format!(
+        "hl.plugin.radial_menu.set_trigger({}, {})",
+        config.trigger_button, config.double_click_ms
+    );
+    let child = Command::new("hyprctl")
+        .args(["eval", &lua])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    match child {
+        Ok(child) => {
+            std::thread::spawn(move || match child.wait_with_output() {
+                Ok(out) => {
+                    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !out.status.success() || text.starts_with("error") {
+                        eprintln!("rusty-radial-menu: set_trigger failed: {text}");
+                    }
+                }
+                Err(e) => eprintln!("rusty-radial-menu: hyprctl failed: {e}"),
+            });
+        }
+        Err(e) => eprintln!("rusty-radial-menu: cannot run hyprctl: {e}"),
+    }
+}
+
+fn mtime(path: &PathBuf) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+impl Daemon {
+    /// Re-reads the file if it changed since the last read. Keeps the last good config on errors.
+    fn reload_config(&mut self) {
+        let current = mtime(&self.config_path);
+        if current.is_some() && current == self.config_mtime {
+            return;
+        }
+        match config::load(&self.config_path) {
+            Ok(mut c) => {
+                if c.actions.len() > MAX_ACTIONS {
+                    notify(&format!("only the first {MAX_ACTIONS} actions are shown"));
+                    c.actions.truncate(MAX_ACTIONS);
+                }
+                let trigger_changed = c.trigger_button != self.config.trigger_button
+                    || c.double_click_ms != self.config.double_click_ms;
+                self.config = c;
+                self.config_mtime = current;
+                if trigger_changed {
+                    push_trigger(&self.config);
+                }
+            }
+            Err(e) => {
+                self.config_mtime = current;
+                notify(&format!("{}: {e}", self.config_path.display()));
+            }
+        }
+    }
+
+    fn style(&self) -> Style {
+        let defaults = Style::default();
+        let accent = if self.config.accent.trim().is_empty() {
+            let c = self.theme_probe.color();
+            Color::rgba(c.red().into(), c.green().into(), c.blue().into(), 1.0)
+        } else {
+            config::parse_color(&self.config.accent)
+                .map(|(r, g, b)| Color::rgba(r, g, b, 1.0))
+                .unwrap_or(defaults.accent)
+        };
+        Style {
+            accent,
+            font: self.config.font.clone(),
+            icon_theme: self.config.icon_theme.clone(),
+        }
+    }
+
+    fn save(&mut self, edit_command: bool) {
+        let Some(menu) = &self.menu else { return };
+        let trigger_changed = menu.trigger_button != self.config.trigger_button
+            || menu.double_click_ms != self.config.double_click_ms;
+        self.config.actions = menu.actions.clone();
+        self.config.trigger_button = menu.trigger_button;
+        self.config.double_click_ms = menu.double_click_ms;
+
+        let content = match config::serialize(&self.config) {
+            Ok(c) => c,
+            Err(e) => return notify(&format!("cannot serialize the config: {e}")),
+        };
+        if let Err(e) = config::write_atomic(&self.config_path, &content) {
+            return notify(&format!("cannot write {}: {e}", self.config_path.display()));
+        }
+        self.config_mtime = mtime(&self.config_path);
+        if trigger_changed {
+            push_trigger(&self.config);
+        }
+        if edit_command {
+            let file = config::shell_quote(&self.config_path.to_string_lossy());
+            let line = config::last_exec_line(&content).to_string();
+            spawn_shell(
+                &self
+                    .config
+                    .editor_command
+                    .replace("{file}", &file)
+                    .replace("{line}", &line),
+            );
+        }
+    }
+}
+
+fn find_monitor(connector: &str) -> Option<gdk::Monitor> {
+    let display = gdk::Display::default()?;
+    let monitors = display.monitors();
+    (0..monitors.n_items())
+        .filter_map(|i| monitors.item(i).and_downcast::<gdk::Monitor>())
+        .find(|m| m.connector().is_some_and(|c| c == connector))
+}
+
+fn apply_effect(state: &Shared, effect: Effect) {
+    let mut d = state.borrow_mut();
+    if effect.save {
+        d.save(effect.edit_command);
+    }
+    drop(d);
+    if let Some(cmd) = effect.run {
+        spawn_shell(&cmd);
+    }
+    ensure_ticking(state);
+}
+
+/// Keeps a frame callback running while anything moves, and hides the surface once the menu closed.
+fn ensure_ticking(state: &Shared) {
+    let mut d = state.borrow_mut();
+    let Some(area) = d.surface.as_ref().map(|s| s.area.clone()) else {
+        return;
+    };
+    area.queue_draw();
+    if d.ticking {
+        return;
+    }
+    d.ticking = true;
+    drop(d);
+    let state = state.clone();
+    area.add_tick_callback(move |area, clock| {
+        let now = clock.frame_time() as f64 / 1000.0;
+        let mut d = state.borrow_mut();
+        let moving = d.menu.as_mut().is_some_and(|m| m.tick(now));
+        let visible = d.menu.as_ref().is_some_and(|m| m.visible());
+        area.queue_draw();
+        if !visible {
+            if let Some(s) = &d.surface {
+                s.window.set_visible(false);
+            }
+        }
+        if moving && visible {
+            glib::ControlFlow::Continue
+        } else {
+            d.ticking = false;
+            glib::ControlFlow::Break
+        }
+    });
+}
+
+fn create_surface(state: &Shared, monitor: &gdk::Monitor, connector: &str) -> Surface {
+    let app = state.borrow().app.clone();
+    let window = new_overlay_window(&app, monitor);
+
+    let area = gtk4::DrawingArea::new();
+    area.set_hexpand(true);
+    area.set_vexpand(true);
+    window.set_child(Some(&area));
+
+    connect_draw(state, &area);
+    connect_motion(state, &area);
+    connect_click(state, &area);
+    connect_scroll(state, &area);
+    connect_keys(state, &window);
+
+    Surface {
+        window,
+        area,
+        connector: connector.to_string(),
+    }
+}
+
+fn new_overlay_window(app: &gtk4::Application, monitor: &gdk::Monitor) -> gtk4::ApplicationWindow {
+    let window = gtk4::ApplicationWindow::new(app);
+    window.add_css_class("radial-menu");
+    window.init_layer_shell();
+    window.set_layer(Layer::Overlay);
+    window.set_namespace(Some(NAMESPACE));
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        window.set_anchor(edge, true);
+    }
+    window.set_exclusive_zone(-1);
+    window.set_keyboard_mode(KeyboardMode::Exclusive);
+    window.set_monitor(Some(monitor));
+    window
+}
+
+fn connect_draw(state: &Shared, area: &gtk4::DrawingArea) {
+    let state = state.clone();
+    area.set_draw_func(move |area, cr, _, _| {
+        let scale = area
+            .native()
+            .and_then(|n| n.surface())
+            .map(|s| s.scale())
+            .unwrap_or(1.0);
+        if let Some(menu) = state.borrow_mut().menu.as_mut() {
+            menu.draw(cr, scale);
+        }
+    });
+}
+
+fn connect_motion(state: &Shared, area: &gtk4::DrawingArea) {
+    let motion = gtk4::EventControllerMotion::new();
+    {
+        let state = state.clone();
+        motion.connect_motion(move |_, x, y| {
+            let changed = state
+                .borrow_mut()
+                .menu
+                .as_mut()
+                .is_some_and(|m| m.pointer_move(Point::new(x, y)));
+            if changed {
+                ensure_ticking(&state);
+            }
+        });
+    }
+    area.add_controller(motion);
+}
+
+fn connect_click(state: &Shared, area: &gtk4::DrawingArea) {
+    let click = gtk4::GestureClick::new();
+    click.set_button(0);
+    {
+        let state = state.clone();
+        click.connect_pressed(move |gesture, _, x, y| {
+            let button = gesture.current_button();
+            let effect = {
+                let mut d = state.borrow_mut();
+                let Some(menu) = d.menu.as_mut() else { return };
+                if button == gdk::BUTTON_PRIMARY {
+                    menu.click(Point::new(x, y), now_ms())
+                } else {
+                    menu.close(now_ms(), None);
+                    Effect::default()
+                }
+            };
+            apply_effect(&state, effect);
+        });
+    }
+    area.add_controller(click);
+}
+
+fn connect_scroll(state: &Shared, area: &gtk4::DrawingArea) {
+    let scroll = gtk4::EventControllerScroll::new(
+        gtk4::EventControllerScrollFlags::VERTICAL | gtk4::EventControllerScrollFlags::DISCRETE,
+    );
+    {
+        let state = state.clone();
+        scroll.connect_scroll(move |_, _, dy| {
+            let changed = state
+                .borrow_mut()
+                .menu
+                .as_mut()
+                .is_some_and(|m| m.scroll(dy));
+            if changed {
+                ensure_ticking(&state);
+            }
+            glib::Propagation::Stop
+        });
+    }
+    area.add_controller(scroll);
+}
+
+fn connect_keys(state: &Shared, window: &gtk4::ApplicationWindow) {
+    let keys = gtk4::EventControllerKey::new();
+    {
+        let state = state.clone();
+        keys.connect_key_pressed(move |_, keyval, _, _| {
+            let Some(key) = menu_key(keyval) else {
+                return glib::Propagation::Stop;
+            };
+            let effect = {
+                let mut d = state.borrow_mut();
+                let Some(menu) = d.menu.as_mut() else {
+                    return glib::Propagation::Stop;
+                };
+                menu.key(key, now_ms())
+            };
+            apply_effect(&state, effect);
+            glib::Propagation::Stop
+        });
+    }
+    window.add_controller(keys);
+}
+
+fn menu_key(keyval: gdk::Key) -> Option<Key> {
+    Some(match keyval {
+        gdk::Key::Escape => Key::Escape,
+        gdk::Key::BackSpace => Key::Backspace,
+        gdk::Key::Return | gdk::Key::KP_Enter => Key::Enter,
+        k => Key::Char(k.to_unicode()?),
+    })
+}
+
+fn open_menu(state: &Shared, connector: &str, x: f64, y: f64) {
+    let Some(monitor) = find_monitor(connector) else {
+        eprintln!("rusty-radial-menu: no monitor named {connector}");
+        return;
+    };
+    {
+        let mut d = state.borrow_mut();
+        if d.menu.as_ref().is_some_and(|m| m.visible() && !m.closing()) {
+            return;
+        }
+        d.reload_config();
+        let style = d.style();
+        let style_key = format!("{style:?}");
+        if d.menu.is_none() || d.style_key != style_key {
+            d.menu = Some(Menu::new(style));
+            d.style_key = style_key;
+        }
+        let same_monitor = d.surface.as_ref().is_some_and(|s| s.connector == connector);
+        if !same_monitor {
+            if let Some(old) = d.surface.take() {
+                old.window.destroy();
+            }
+        }
+    }
+    if state.borrow().surface.is_none() {
+        let surface = create_surface(state, &monitor, connector);
+        state.borrow_mut().surface = Some(surface);
+    }
+
+    let geometry = monitor.geometry();
+    let mut d = state.borrow_mut();
+    let actions = d.config.actions.clone();
+    let (button, window_ms) = (d.config.trigger_button, d.config.double_click_ms);
+    let menu = d.menu.as_mut().expect("menu was created above");
+    menu.actions = actions;
+    menu.trigger_button = button;
+    menu.double_click_ms = window_ms;
+    menu.open(
+        Point::new(x, y),
+        Rect::new(0.0, 0.0, geometry.width() as f64, geometry.height() as f64),
+        now_ms(),
+    );
+    if let Some(s) = &d.surface {
+        s.window.present();
+    }
+    drop(d);
+    ensure_ticking(state);
+}
+
+fn handle(state: &Shared, msg: Message) {
+    match msg {
+        Message::Open { monitor, x, y } => open_menu(state, &monitor, x, y),
+        Message::Hello => push_trigger(&state.borrow().config),
+    }
+}
+
+fn listen(state: &Shared) -> Result<(), String> {
+    let path = ipc::socket_path().ok_or("XDG_RUNTIME_DIR is not set")?;
+    // Only one daemon runs (the GTK application is unique), so a leftover file is stale.
+    let _ = std::fs::remove_file(&path);
+    let socket = UnixDatagram::bind(&path).map_err(|e| format!("bind {}: {e}", path.display()))?;
+    socket
+        .set_nonblocking(true)
+        .map_err(|e| format!("set_nonblocking: {e}"))?;
+    let fd = socket.as_raw_fd();
+    let state = state.clone();
+    glib::unix_fd_add_local(fd, glib::IOCondition::IN, move |_, _| {
+        let mut buf = [0u8; 512];
+        loop {
+            match socket.recv(&mut buf) {
+                Ok(n) => match ipc::parse(&buf[..n]) {
+                    Some(msg) => handle(&state, msg),
+                    None => eprintln!("rusty-radial-menu: ignoring malformed message"),
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(e) => {
+                    eprintln!("rusty-radial-menu: recv: {e}");
+                    break;
+                }
+            }
+        }
+        glib::ControlFlow::Continue
+    });
+    Ok(())
+}
+
+fn activate(app: &gtk4::Application) {
+    let provider = gtk4::CssProvider::new();
+    provider.load_from_string(
+        "window.radial-menu { background: transparent; } \
+         label.radial-menu-theme-probe { color: @theme_selected_bg_color; }",
+    );
+    if let Some(display) = gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+
+    let state: Shared = Rc::new(RefCell::new(Daemon {
+        app: app.clone(),
+        config_path: config::config_path(),
+        config: Config::default(),
+        config_mtime: None,
+        menu: None,
+        style_key: String::new(),
+        surface: None,
+        ticking: false,
+        theme_probe: gtk4::Label::builder()
+            .css_classes(["radial-menu-theme-probe"])
+            .build(),
+    }));
+    state.borrow_mut().reload_config();
+    push_trigger(&state.borrow().config);
+
+    if let Err(e) = listen(&state) {
+        notify(&e);
+        app.quit();
+        return;
+    }
+    // The daemon has no window most of the time; keep the application alive regardless.
+    std::mem::forget(app.hold());
+}
+
+fn main() -> glib::ExitCode {
+    let app = gtk4::Application::builder().application_id(APP_ID).build();
+    app.connect_activate(activate);
+    app.run_with_args::<&str>(&[])
+}

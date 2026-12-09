@@ -1,0 +1,81 @@
+# rusty-radial-menu
+
+A ring of shortcuts (apps, system actions, commands) that opens around the cursor on a double click,
+written in Rust with GTK4 and gtk4-layer-shell. Entries are added and removed from the menu itself.
+
+The double click is detected by the `radial-menu` Hyprland plugin in
+[hyprland-plugins](../../hyprland-plugins/radial-menu), which holds single clicks back until it knows no
+second click follows. This daemon only draws the menu, so the plugin stays small and a crash here never
+takes Hyprland down.
+
+## How it works
+
+1. The daemon listens on `$XDG_RUNTIME_DIR/rusty-radial-menu.sock` for `open <monitor> <x> <y>`.
+2. It shows a full-screen overlay surface on that monitor, dims it, and draws the ring around the point.
+3. On start, and whenever the trigger settings change, it runs
+   `hyprctl eval 'hl.plugin.radial_menu.set_trigger(<button>, <ms>)'`. The plugin sends `hello` when it
+   loads, and the daemon answers the same way.
+
+## Using the menu
+
+- **Entries**: click one (or anywhere in its direction) to run it. Up to 8 entries form one ring with
+  labels, 9 to 16 form two rings and the label shows below the ring.
+- **Center button**: opens edit mode with a settings panel (trigger button, double-click window).
+  Click an entry to remove it. Click the center again when done.
+- **+**: shown while there are fewer than 16 entries. It offers:
+  - App: a grid of installed apps from their .desktop files, with their icons. Type to filter, Enter
+    adds the first match, the wheel scrolls.
+  - System action: lock, suspend, log out, screenshot, color picker, mute, overview, restart, power off.
+    Only actions whose program is installed and that are not in the menu yet are offered.
+  - Command: adds an empty entry and opens the config file in your editor on its `exec` line. The menu
+    reloads the file the next time it opens.
+- **Esc** steps back one level, then closes. Clicking outside or pressing another button closes.
+
+## Configuration
+
+`~/.config/rusty/radial-menu.toml`. The menu rewrites it when it changes, so comments are not kept.
+
+```toml
+trigger_button = 273          # evdev code: 273 right, 274 middle, 275 back, 276 forward
+double_click_ms = 250
+accent = ""                   # empty: the GTK theme's selection color, as the bar uses; or "#RRGGBB"
+font = "Ubuntu"
+icon_theme = ""               # empty: the GTK setting
+editor_command = "alacritty -e ${EDITOR:-vi} +{line} {file}"
+
+[[actions]]
+label = "Terminal"
+icon = "Alacritty"            # icon theme name, absolute path, or a built-in icon
+exec = "alacritty"            # run with sh -c
+```
+
+Built-in icons: lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power, code, terminal.
+
+A file that does not parse is reported with `notify-send`, and the menu keeps the last good version.
+
+## Hyprland setup
+
+```lua
+-- autostart
+hl.exec_cmd(home .. "/.nix-profile/bin/rusty-radial-menu")
+-- the menu animates itself
+hl.layer_rule({ match = { namespace = "rusty-radial-menu" }, no_anim = true })
+```
+
+and load `radial-menu.so` from hyprland-plugins.
+
+## Installation
+
+```bash
+./install.sh            # install or upgrade with Nix
+./install.sh status
+./install.sh uninstall
+```
+
+## Development
+
+```bash
+cargo test
+cargo run --example preview -- /tmp/frames   # renders menu frames to PNG
+./test.sh                                    # tests, fmt, clippy, release build
+```

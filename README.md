@@ -14,12 +14,17 @@ A collection of GTK4 desktop tools written in Rust for the Hyprland window manag
 
 [Full Documentation](hot-corner/README.md)
 
-### 3. Screenshot (`screenshot`)
+### 3. Radial Menu (`radial-menu`)
+**Description**: Ring of shortcuts around the cursor on a double click, with apps, system actions and commands added from the menu itself. Needs the `radial-menu` Hyprland plugin to detect the double click
+
+[Full Documentation](radial-menu/README.md)
+
+### 4. Screenshot (`screenshot`)
 **Description**: Captures all monitors, the focused monitor, the focused window or a selected area using `grim` and `slurp`, and records screen video with `wf-recorder`
 
 [Full Documentation](screenshot/README.md)
 
-### 4. Universal Search (`universal-search`)
+### 5. Universal Search (`universal-search`)
 **Description**: Application launcher with fuzzy search, usage-based ranking, a calculator, web search (Brave Search) and AI answers (Gemini)
 
 [Full Documentation](universal-search/README.md)
@@ -48,7 +53,7 @@ cd <project>
 Install all projects:
 
 ```bash
-for project in de hot-corner screenshot universal-search; do
+for project in de hot-corner radial-menu screenshot universal-search; do
     (cd "$project" && ./install.sh)
 done
 ```

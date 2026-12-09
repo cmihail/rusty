@@ -1,0 +1,24 @@
+[package]
+name = "rusty-radial-menu"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "rusty_radial_menu"
+path = "src/lib.rs"
+
+[dependencies]
+gtk4 = { version = "0.10", features = ["v4_12"] }
+gtk4-layer-shell = "0.6"
+glib = "0.21"
+gio = "0.21"
+gdk4 = { version = "0.10", features = ["v4_12"] }
+gdk-pixbuf = "0.21"
+pangocairo = "0.21"
+resvg = "0.51"
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3.0"
+cairo-rs = { version = "0.21", features = ["png"] }
