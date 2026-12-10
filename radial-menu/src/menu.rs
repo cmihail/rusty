@@ -8,7 +8,8 @@ use crate::apps::{filter_apps, DesktopApp};
 use crate::config::Action;
 use crate::icons::IconCache;
 use crate::layout::{
-    clamp_center, compute_layout, hit_test, unwrap_angle, Hit, Layout, Point, Rect, MAX_ACTIONS,
+    clamp_center, compute_layout, hit_test, unwrap_angle, Hit, Layout, Point, Rect, HUB_RADIUS,
+    MAX_ACTIONS,
 };
 use crate::presets::{builtin_icon, on_path, system_presets, Preset};
 
@@ -27,6 +28,10 @@ const APP_PAD: f64 = 16.0;
 const APP_SEARCH_H: f64 = 40.0;
 const APP_COLUMNS: usize = 6;
 const APP_ROWS: usize = 4;
+const DRAG_THRESHOLD: f64 = 6.0;
+/// Larger outside edit mode, so a click whose hand drifts still runs the entry.
+const MAIN_DRAG_THRESHOLD: f64 = 15.0;
+const SETTINGS_PANEL_H: f64 = 286.0;
 
 pub const BUTTON_CHOICES: [(&str, u32); 4] = [
     ("Right", 273),
@@ -135,6 +140,15 @@ struct Anim {
     y: f64,
     hover: f64,
     placed: bool,
+}
+
+/// A pressed entry. A drag moves it. A release without one runs it, or removes it in edit mode.
+#[derive(Clone, Copy)]
+struct Drag {
+    index: usize,
+    origin: usize,
+    start: Point,
+    moving: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -249,6 +263,7 @@ pub struct Menu {
     app_hover: AppHover,
     /// Settings panel option under the pointer: 0..4 buttons, 10..14 windows.
     panel_hover: Option<usize>,
+    drag: Option<Drag>,
 }
 
 impl Menu {
@@ -291,6 +306,7 @@ impl Menu {
             app_scroll: 0,
             app_hover: AppHover::None,
             panel_hover: None,
+            drag: None,
         }
     }
 
@@ -424,6 +440,7 @@ impl Menu {
         self.hover = Hit::None;
         self.app_hover = AppHover::None;
         self.panel_hover = None;
+        self.drag = None;
         self.wedge_alpha = 0.0;
         self.hub_hover = 0.0;
         self.open_t = 0.0;
@@ -439,6 +456,7 @@ impl Menu {
         self.closing = true;
         self.close_start = now_ms;
         self.picked = picked;
+        self.drag = None;
         self.hover = Hit::None;
         self.app_hover = AppHover::None;
     }
@@ -456,6 +474,10 @@ impl Menu {
             return false;
         }
         self.pointer = p;
+
+        if self.drag.is_some() {
+            return self.drag_move(p);
+        }
 
         if self.mode == Mode::Apps {
             let hover = self.app_hover_at(p);
@@ -477,6 +499,11 @@ impl Menu {
         if hit == self.hover {
             return panel_changed;
         }
+        self.set_hover(hit);
+        true
+    }
+
+    fn set_hover(&mut self, hit: Hit) {
         self.hover = hit;
         if let Hit::Slot(i) = hit {
             let slot = self.layout.slots[i];
@@ -486,7 +513,83 @@ impl Menu {
             }
             self.wedge_ring = slot.ring;
         }
+    }
+
+    fn dragging(&self) -> Option<usize> {
+        self.drag.filter(|d| d.moving).map(|d| d.index)
+    }
+
+    fn drag_move(&mut self, p: Point) -> bool {
+        let Some(mut d) = self.drag else {
+            return false;
+        };
+        if !d.moving {
+            let threshold = if self.mode == Mode::Settings {
+                DRAG_THRESHOLD
+            } else {
+                MAIN_DRAG_THRESHOLD
+            };
+            if p.distance(d.start) < threshold {
+                return false;
+            }
+            d.moving = true;
+        }
+        let target = self.drag_target(p, d.index);
+        if target != d.index {
+            let a = self.actions.remove(d.index);
+            self.actions.insert(target, a);
+            let anim = self.anim.remove(d.index);
+            self.anim.insert(target, anim);
+            d.index = target;
+        }
+        self.drag = Some(d);
+        self.set_hover(Hit::Slot(target));
         true
+    }
+
+    /// The action slot whose direction is closest to p. The + slot is never a target.
+    fn drag_target(&self, p: Point, current: usize) -> usize {
+        let (dx, dy) = (p.x - self.center.x, p.y - self.center.y);
+        let n = self.actions.len();
+        let count = self.layout.slots.len();
+        if dx.hypot(dy) < HUB_RADIUS || n == 0 || count == 0 {
+            return current;
+        }
+        let step = 360.0 / count as f64;
+        let f = (dy.atan2(dx).to_degrees() + 90.0).rem_euclid(360.0) / step;
+        let idx = f.round() as usize % count;
+        if idx < n {
+            idx
+        } else if f < n as f64 {
+            n - 1
+        } else {
+            0
+        }
+    }
+
+    /// A primary-button release at p. Finishes a move, or runs or removes the pressed entry.
+    pub fn release(&mut self, p: Point, now_ms: f64) -> Effect {
+        let Some(d) = self.drag.take() else {
+            return Effect::default();
+        };
+        if !self.visible || self.closing {
+            return Effect::default();
+        }
+        if d.moving {
+            self.hover = Hit::None;
+            self.pointer_move(p);
+            return Effect {
+                save: d.index != d.origin,
+                ..Default::default()
+            };
+        }
+        if self.mode == Mode::Main {
+            return self.run_action(d.index, now_ms);
+        }
+        if self.hit_slot(p) == Hit::Slot(d.index) {
+            return self.remove_action(d.index, p);
+        }
+        Effect::default()
     }
 
     fn app_hover_at(&self, p: Point) -> AppHover {
@@ -608,8 +711,15 @@ impl Menu {
                 self.switch_mode(Mode::Add, now_ms);
                 Effect::default()
             }
-            Mode::Main => self.run_action(idx, now_ms),
-            Mode::Settings => self.remove_action(idx, p),
+            Mode::Main | Mode::Settings => {
+                self.drag = Some(Drag {
+                    index: idx,
+                    origin: idx,
+                    start: p,
+                    moving: false,
+                });
+                Effect::default()
+            }
             Mode::Add => self.click_add_choice(idx, now_ms),
             Mode::System => match self.available_presets().into_iter().nth(idx) {
                 Some(preset) => self.add_action(preset.action, now_ms),
@@ -787,7 +897,20 @@ impl Menu {
 
     fn tick_slots(&mut self, t: f64, dt: f64) -> bool {
         let mut moving = false;
+        let dragging = self.dragging();
+        let held = Point::new(
+            self.pointer.x - self.center.x,
+            self.pointer.y - self.center.y,
+        );
         for (i, (a, slot)) in self.anim.iter_mut().zip(&self.layout.slots).enumerate() {
+            if dragging == Some(i) {
+                a.placed = true;
+                a.x = held.x;
+                a.y = held.y;
+                a.hover = approach(a.hover, 1.0, dt, 35.0);
+                moving |= (a.hover - 1.0).abs() > 0.01;
+                continue;
+            }
             let ti = clamp01((t - i as f64 * STAGGER_MS) / OPEN_MS);
             if !a.placed {
                 if ti >= 1.0 {
@@ -824,7 +947,7 @@ impl Menu {
     }
 
     fn settings_panel(&self) -> Rect {
-        let h = 268.0;
+        let h = SETTINGS_PANEL_H;
         let m = self.monitor;
         let mut x = self.center.x + self.layout.plate + 24.0;
         if x + PANEL_W > m.x + m.w - 8.0 {
@@ -1050,22 +1173,28 @@ impl Menu {
         cr.arc(0.0, 0.0, ring.hit_outer, a - half, a + half);
         cr.arc_negative(0.0, 0.0, ring.hit_inner, a + half, a - half);
         cr.close_path();
-        let wc = if edit { RED } else { self.style.accent };
-        let alpha = if edit { 0.16 } else { 0.22 };
+        let red = edit && self.dragging().is_none();
+        let wc = if red { RED } else { self.style.accent };
+        let alpha = if red { 0.16 } else { 0.22 };
         cr.set_source_rgba(wc.r, wc.g, wc.b, alpha * self.wedge_alpha * plate_alpha);
         let _ = cr.fill();
     }
 
     fn draw_slots(&mut self, cr: &Context, scale: f64, items: &[SlotItem]) {
-        for (i, it) in items.iter().enumerate() {
+        let dragging = self.dragging();
+        // The dragged entry is drawn last, above the ones it passes.
+        let order = (0..items.len())
+            .filter(|&i| Some(i) != dragging)
+            .chain(dragging);
+        for i in order {
             let Some(a) = self.anim.get(i).copied() else {
-                break;
+                continue;
             };
             let pose = self.slot_pose(i, a);
             if pose.alpha <= 0.01 {
                 continue;
             }
-            self.draw_slot(cr, scale, it, pose, a.hover);
+            self.draw_slot(cr, scale, &items[i], pose, a.hover, dragging == Some(i));
         }
     }
 
@@ -1093,7 +1222,16 @@ impl Menu {
         Pose { x, y, s, alpha }
     }
 
-    fn draw_slot(&mut self, cr: &Context, scale: f64, it: &SlotItem, pose: Pose, h: f64) {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_slot(
+        &mut self,
+        cr: &Context,
+        scale: f64,
+        it: &SlotItem,
+        pose: Pose,
+        h: f64,
+        dragged: bool,
+    ) {
         let size = self.layout.item_size;
         let edit = self.mode == Mode::Settings;
         let (x, y) = (pose.x, pose.y);
@@ -1102,7 +1240,7 @@ impl Menu {
         let r = size / 2.0 * s;
 
         cr.push_group();
-        self.draw_slot_disc(cr, it, x, y, r, h);
+        self.draw_slot_disc(cr, it, x, y, r, h, dragged);
 
         let icon_size = if it.has_image {
             size * 0.66 * s
@@ -1112,30 +1250,26 @@ impl Menu {
         let stroke = if h > 0.5 { "ffffff" } else { "f0f0f0" };
         self.draw_icon(cr, &it.icon, x, y, icon_size, scale, stroke);
 
-        if edit && !it.is_plus {
+        if edit && !it.is_plus && !dragged {
             draw_remove_badge(cr, x + r * 0.72, y - r * 0.72);
-        }
-        if self.layout.show_labels {
-            let c = Color::rgba(TEXT.r, TEXT.g, TEXT.b, 0.78 + 0.22 * h);
-            self.draw_text(
-                cr,
-                &it.label,
-                x,
-                y + size / 2.0 * s + 5.0,
-                84.0,
-                11.0,
-                false,
-                c,
-                true,
-            );
         }
         let _ = cr.pop_group_to_source();
         let _ = cr.paint_with_alpha(pose.alpha);
     }
 
-    fn draw_slot_disc(&self, cr: &Context, it: &SlotItem, x: f64, y: f64, r: f64, h: f64) {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_slot_disc(
+        &self,
+        cr: &Context,
+        it: &SlotItem,
+        x: f64,
+        y: f64,
+        r: f64,
+        h: f64,
+        dragged: bool,
+    ) {
         use std::f64::consts::PI;
-        let edit = self.mode == Mode::Settings;
+        let edit = self.mode == Mode::Settings && !dragged;
         cr.new_path();
         cr.arc(x, y, r, 0.0, 2.0 * PI);
         let hot = if edit && !it.is_plus {
@@ -1208,6 +1342,9 @@ impl Menu {
                 .into(),
                 String::new(),
             ),
+            Hit::Slot(i) if i < items.len() && self.dragging().is_some() => {
+                (format!("Move {}", items[i].label), String::new())
+            }
             Hit::Slot(i) if i < items.len() => {
                 if edit && !items[i].is_plus {
                     (format!("Remove {}", items[i].label), String::new())
@@ -1222,7 +1359,7 @@ impl Menu {
                         "All system actions are already in the menu"
                     }
                     Mode::System => "Pick a system action",
-                    Mode::Settings => "Click an entry to remove it",
+                    Mode::Settings => "Click an entry to remove it, drag it to move it",
                     _ => "",
                 }
                 .into(),
@@ -1316,6 +1453,7 @@ impl Menu {
             );
         }
         self.draw_settings_label(cr, p, 230.0, "Click an entry on the ring to remove it.");
+        self.draw_settings_label(cr, p, 248.0, "Drag an entry to move it.");
     }
 
     fn draw_settings_label(&self, cr: &Context, p: Rect, dy: f64, text: &str) {

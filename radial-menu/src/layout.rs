@@ -1,11 +1,13 @@
-//! Ring geometry in logical pixels, relative to the menu center. Up to 8 slots sit on one ring.
-//! From 9 to 16 slots the first 8 form an inner ring and the rest an outer ring offset by half a
-//! step, so no two slots share a direction.
+//! Ring geometry in logical pixels, relative to the menu center. All slots sit on one ring. Past 8
+//! slots the ring widens, icons shrink and the label moves below the ring.
 
-pub const MAX_ACTIONS: usize = 16;
+pub const MAX_ACTIONS: usize = 8;
+/// Fits every system preset, so the system submenu never needs a second ring.
+pub const MAX_SLOTS: usize = 12;
 pub const HUB_RADIUS: f64 = 28.0;
-/// Boundary between the inner and outer ring hit areas.
-pub const RING_SPLIT: f64 = 112.0;
+const MIN_INNER_GAP: f64 = 30.0;
+const OUTER_GAP: f64 = 22.0;
+const MIN_ITEM_SPACING: f64 = 20.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Point {
@@ -67,7 +69,6 @@ pub struct Layout {
     pub rings: Vec<Ring>,
     pub slots: Vec<Slot>,
     pub item_size: f64,
-    pub show_labels: bool,
     /// Radius of the outermost hit area.
     pub outer: f64,
     /// Radius of the background disc.
@@ -82,29 +83,30 @@ pub enum Hit {
 }
 
 pub fn compute_layout(count: usize) -> Layout {
-    let count = count.clamp(1, MAX_ACTIONS);
+    let count = count.clamp(1, MAX_SLOTS);
     let mut l = Layout::default();
-
-    if count <= 8 {
-        single_ring(&mut l, count);
-    } else {
-        two_rings(&mut l, count);
-    }
-
+    single_ring(&mut l, count);
     place_slots(&mut l);
     l.plate = l.outer - 4.0;
     l
 }
 
 fn single_ring(l: &mut Layout, count: usize) {
-    let r = match count {
-        0..=3 => 74.0,
-        4..=6 => 86.0,
-        _ => 98.0,
+    l.item_size = match count {
+        0..=6 => 46.0,
+        7..=8 => 44.0,
+        _ => 40.0,
     };
-    l.item_size = if count <= 6 { 46.0 } else { 44.0 };
-    l.show_labels = true;
-    l.outer = r + l.item_size / 2.0 + 24.0;
+    let half = l.item_size / 2.0;
+    let mut r = HUB_RADIUS + MIN_INNER_GAP + half;
+    if count > 1 {
+        let half_angle = std::f64::consts::PI / count as f64;
+        let spread = (l.item_size + MIN_ITEM_SPACING) / (2.0 * half_angle.sin());
+        r = r.max(spread);
+    }
+    // The solid hub reads heavier than the faint plate edge, so the inner gap is kept larger for
+    // the two to look balanced.
+    l.outer = r + half + OUTER_GAP + 4.0;
     l.rings.push(Ring {
         count,
         radius: r,
@@ -112,29 +114,6 @@ fn single_ring(l: &mut Layout, count: usize) {
         hit_inner: HUB_RADIUS + 8.0,
         hit_outer: l.outer,
         first: 0,
-    });
-}
-
-fn two_rings(l: &mut Layout, count: usize) {
-    let outer_count = count - 8;
-    l.item_size = 40.0;
-    l.show_labels = false;
-    l.outer = 168.0;
-    l.rings.push(Ring {
-        count: 8,
-        radius: 82.0,
-        offset: 0.0,
-        hit_inner: HUB_RADIUS + 8.0,
-        hit_outer: RING_SPLIT,
-        first: 0,
-    });
-    l.rings.push(Ring {
-        count: outer_count,
-        radius: 142.0,
-        offset: 180.0 / outer_count as f64,
-        hit_inner: RING_SPLIT,
-        hit_outer: l.outer,
-        first: 8,
     });
 }
 
@@ -163,11 +142,7 @@ pub fn hit_test(l: &Layout, dx: f64, dy: f64) -> Hit {
     if dist > l.outer + 60.0 || l.rings.is_empty() {
         return Hit::None;
     }
-    let ring = if l.rings.len() > 1 && dist > RING_SPLIT {
-        &l.rings[1]
-    } else {
-        &l.rings[0]
-    };
+    let ring = &l.rings[0];
     let step = 360.0 / ring.count as f64;
     let ang = dy.atan2(dx).to_degrees();
     let rel = (ang + 90.0 - ring.offset).rem_euclid(360.0);

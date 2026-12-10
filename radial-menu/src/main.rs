@@ -18,6 +18,7 @@ use rusty_radial_menu::config::{self, Config};
 use rusty_radial_menu::ipc::{self, Message};
 use rusty_radial_menu::layout::{Point, Rect, MAX_ACTIONS};
 use rusty_radial_menu::menu::{Color, Effect, Key, Menu, Style};
+use rusty_radial_menu::windows;
 
 const APP_ID: &str = "io.github.cmihail.RustyRadialMenu";
 const NAMESPACE: &str = "rusty-radial-menu";
@@ -206,7 +207,11 @@ fn apply_effect(state: &Shared, effect: Effect) {
     }
     drop(d);
     if let Some(cmd) = effect.run {
-        spawn_shell(&cmd);
+        std::thread::spawn(move || {
+            if !windows::raise_hidden(&cmd) {
+                spawn_shell(&cmd);
+            }
+        });
     }
     ensure_ticking(state);
 }
@@ -256,6 +261,7 @@ fn create_surface(state: &Shared, monitor: &gdk::Monitor, connector: &str) -> Su
     connect_draw(state, &area);
     connect_motion(state, &area);
     connect_click(state, &area);
+    connect_release(state, &area);
     connect_scroll(state, &area);
     connect_keys(state, &window);
 
@@ -334,6 +340,35 @@ fn connect_click(state: &Shared, area: &gtk4::DrawingArea) {
         });
     }
     area.add_controller(click);
+}
+
+/// GestureClick drops its release once the pointer moves, so a drag's release is read here.
+fn connect_release(state: &Shared, area: &gtk4::DrawingArea) {
+    let legacy = gtk4::EventControllerLegacy::new();
+    {
+        let state = state.clone();
+        legacy.connect_event(move |_, event| {
+            let primary = event
+                .downcast_ref::<gdk::ButtonEvent>()
+                .is_some_and(|b| b.button() == gdk::BUTTON_PRIMARY);
+            if event.event_type() != gdk::EventType::ButtonRelease || !primary {
+                return glib::Propagation::Proceed;
+            }
+            let Some((x, y)) = event.position() else {
+                return glib::Propagation::Proceed;
+            };
+            let effect = {
+                let mut d = state.borrow_mut();
+                let Some(menu) = d.menu.as_mut() else {
+                    return glib::Propagation::Proceed;
+                };
+                menu.release(Point::new(x, y), now_ms())
+            };
+            apply_effect(&state, effect);
+            glib::Propagation::Proceed
+        });
+    }
+    area.add_controller(legacy);
 }
 
 fn connect_scroll(state: &Shared, area: &gtk4::DrawingArea) {

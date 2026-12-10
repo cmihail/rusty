@@ -46,6 +46,12 @@ fn main() {
     shot(&mut m, 1300.0, &format!("{dir}/hover.png"));
     m.click(m.center(), 1400.0);
     shot(&mut m, 2400.0, &format!("{dir}/settings.png"));
+    m.click(m.slot_pos(0), 2410.0);
+    let held = m.slot_pos(2);
+    m.pointer_move(Point::new(held.x + 10.0, held.y - 14.0));
+    shot(&mut m, 2450.0, &format!("{dir}/dragging.png"));
+    m.release(held, 2460.0);
+    m.actions.rotate_right(1);
     m.click(m.center(), 2500.0);
     m.click(m.slot_pos(6), 2600.0);
     shot(&mut m, 3600.0, &format!("{dir}/add.png"));

@@ -18,11 +18,12 @@ takes Hyprland down.
 
 ## Using the menu
 
-- **Entries**: click one (or anywhere in its direction) to run it. Up to 8 entries form one ring with
-  labels, 9 to 16 form two rings and the label shows below the ring.
+- **Entries**: click one (or anywhere in its direction) to run it, or drag it around the ring to
+  move it. Up to 8 entries form one ring with labels.
 - **Center button**: opens edit mode with a settings panel (trigger button, double-click window).
-  Click an entry to remove it. Click the center again when done.
-- **+**: shown while there are fewer than 16 entries. It offers:
+  Click an entry to remove it, or drag it around the ring to move it. Click the center again when
+  done.
+- **+**: shown while there are fewer than 8 entries. It offers:
   - App: a grid of installed apps from their .desktop files, with their icons. Type to filter, Enter
     adds the first match, the wheel scrolls.
   - System action: lock, suspend, log out, screenshot, color picker, mute, overview, restart, power off.

@@ -1,24 +1,34 @@
 use rusty_radial_menu::layout::*;
 
 #[test]
-fn up_to_eight_slots_use_one_ring_with_labels() {
+fn up_to_eight_slots_use_one_ring() {
     for n in 1..=8 {
         let l = compute_layout(n);
         assert_eq!(l.rings.len(), 1, "{n}");
         assert_eq!(l.slots.len(), n);
-        assert!(l.show_labels);
     }
 }
 
 #[test]
-fn nine_to_sixteen_slots_use_two_rings_without_labels() {
-    for n in 9..=16 {
+fn nine_to_twelve_slots_still_use_one_ring() {
+    for n in 9..=MAX_SLOTS {
         let l = compute_layout(n);
-        assert_eq!(l.rings.len(), 2);
-        assert_eq!(l.rings[0].count, 8);
-        assert_eq!(l.rings[1].count, n - 8);
+        assert_eq!(l.rings.len(), 1, "{n}");
         assert_eq!(l.slots.len(), n);
-        assert!(!l.show_labels);
+    }
+}
+
+#[test]
+fn every_system_preset_fits_one_ring() {
+    assert!(rusty_radial_menu::presets::system_presets().len() <= MAX_SLOTS);
+}
+
+#[test]
+fn neighbouring_icons_never_overlap() {
+    for n in 2..=MAX_SLOTS {
+        let l = compute_layout(n);
+        let gap = l.slots[0].x.hypot(l.slots[0].y) * 2.0 * (180.0 / n as f64).to_radians().sin();
+        assert!(gap > l.item_size + 8.0, "{n}");
     }
 }
 
@@ -31,19 +41,8 @@ fn first_slot_is_at_the_top() {
 }
 
 #[test]
-fn outer_ring_never_shares_a_direction_with_the_inner_ring() {
-    let l = compute_layout(16);
-    for i in 8..16 {
-        for j in 0..8 {
-            let d = (l.slots[i].angle - l.slots[j].angle).rem_euclid(360.0);
-            assert!(d.min(360.0 - d) > 10.0, "{i} {j}");
-        }
-    }
-}
-
-#[test]
 fn hit_test_finds_each_slot_at_its_own_position() {
-    for n in [1, 2, 5, 8, 9, 12, 16] {
+    for n in [1, 2, 5, 8, 9, 10, 12] {
         let l = compute_layout(n);
         for i in 0..n {
             assert_eq!(
@@ -87,4 +86,17 @@ fn unwrap_takes_the_short_way() {
     assert_eq!(unwrap_angle(170.0, -170.0), 190.0);
     assert_eq!(unwrap_angle(-90.0, 0.0), 0.0);
     assert_eq!(unwrap_angle(350.0, 10.0), 370.0);
+}
+
+#[test]
+fn hub_gap_is_at_least_the_outer_gap() {
+    for n in 1..=MAX_SLOTS {
+        let l = compute_layout(n);
+        let r = l.slots[0].x.hypot(l.slots[0].y);
+        let half = l.item_size / 2.0;
+        let inner = r - half - HUB_RADIUS;
+        let outer = l.plate - r - half;
+        assert!(outer > 0.0, "{n}");
+        assert!(inner >= outer, "{n}");
+    }
 }

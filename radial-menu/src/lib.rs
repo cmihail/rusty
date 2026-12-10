@@ -5,3 +5,4 @@ pub mod ipc;
 pub mod layout;
 pub mod menu;
 pub mod presets;
+pub mod windows;
