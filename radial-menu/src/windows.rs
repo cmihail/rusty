@@ -56,7 +56,10 @@ pub fn restore_dispatches(client: &Client, active: i64) -> Vec<String> {
 }
 
 fn hyprctl(args: &[&str]) -> Option<String> {
-    let out = Command::new("hyprctl").args(args).output().ok()?;
+    let out = crate::hyprland::target_live(&mut Command::new("hyprctl"))
+        .args(args)
+        .output()
+        .ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())

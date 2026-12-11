@@ -14,6 +14,7 @@ fn round_trips_actions_and_settings() {
     let mut c = Config {
         trigger_buttons: [273, 275],
         chord_ms: 120,
+        max_actions: 6,
         ..Default::default()
     };
     c.actions.push(Action {

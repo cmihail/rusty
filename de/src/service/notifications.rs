@@ -56,6 +56,11 @@ impl Notifications {
         notifs.values().cloned().collect()
     }
 
+    /// A handle that counts the notifications from any thread, unlike this GObject.
+    pub fn counter(&self) -> NotificationCounter {
+        NotificationCounter::new(self.imp().notifications.clone())
+    }
+
     pub fn get_notification(&self, id: u32) -> Option<Notification> {
         let notifs = self.imp().notifications.lock().unwrap();
         notifs.get(&id).cloned()
@@ -108,6 +113,19 @@ impl Notifications {
 impl Default for Notifications {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[derive(Clone)]
+pub struct NotificationCounter(Arc<Mutex<HashMap<u32, Notification>>>);
+
+impl NotificationCounter {
+    pub fn new(notifications: Arc<Mutex<HashMap<u32, Notification>>>) -> Self {
+        Self(notifications)
+    }
+
+    pub fn count(&self) -> u32 {
+        self.0.lock().map_or(0, |n| n.len() as u32)
     }
 }
 

@@ -21,6 +21,8 @@ pub struct Config {
     pub trigger_buttons: [u32; 2],
     /// Longest gap between the two presses.
     pub chord_ms: u32,
+    /// Most entries on the ring, at most layout::MAX_SLOTS.
+    pub max_actions: usize,
     /// "#RRGGBB", or empty for the GTK theme's selection color.
     pub accent: String,
     pub font: String,
@@ -36,6 +38,7 @@ impl Default for Config {
         Self {
             trigger_buttons: [273, 274],
             chord_ms: 80,
+            max_actions: 10,
             accent: String::new(),
             font: "Sans".into(),
             icon_theme: String::new(),
@@ -50,7 +53,7 @@ const HEADER: &str = "\
 # The menu rewrites this file when it changes, so comments here are not kept.
 # icon: an icon theme name (as in a .desktop file), an absolute path, or a built-in name:
 # lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power,
-# code, terminal.
+# code, terminal, bell.
 
 ";
 

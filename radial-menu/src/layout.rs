@@ -1,13 +1,14 @@
-//! Ring geometry in logical pixels, relative to the menu center. All slots sit on one ring. Past 8
-//! slots the ring widens, icons shrink and the label moves below the ring.
+//! Ring geometry in logical pixels, relative to the menu center. The first 6 slots are spread
+//! evenly on an inner ring and the rest on an outer ring. The rings never overlap, so each slot's
+//! target is a wedge of its own ring.
 
-pub const MAX_ACTIONS: usize = 10;
-/// Fits every system preset, so the system submenu never needs a second ring.
-pub const MAX_SLOTS: usize = 12;
+/// A full inner ring of 6 and a full outer ring of 12.
+pub const MAX_SLOTS: usize = 18;
 pub const HUB_RADIUS: f64 = 28.0;
-const MIN_INNER_GAP: f64 = 30.0;
-const OUTER_GAP: f64 = 22.0;
-const MIN_ITEM_SPACING: f64 = 20.0;
+pub const INNER_SLOTS: usize = 6;
+pub const ITEM_SIZE: f64 = 40.0;
+/// Space between the hub, the rings and the plate edge.
+pub const RING_GAP: f64 = 14.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Point {
@@ -68,7 +69,6 @@ pub struct Slot {
 pub struct Layout {
     pub rings: Vec<Ring>,
     pub slots: Vec<Slot>,
-    pub item_size: f64,
     /// Radius of the outermost hit area.
     pub outer: f64,
     /// Radius of the background disc.
@@ -84,37 +84,38 @@ pub enum Hit {
 
 pub fn compute_layout(count: usize) -> Layout {
     let count = count.clamp(1, MAX_SLOTS);
+    let inner = count.min(INNER_SLOTS);
+    let pitch = ITEM_SIZE + RING_GAP;
+    let mut radius = HUB_RADIUS + RING_GAP + ITEM_SIZE / 2.0;
     let mut l = Layout::default();
-    single_ring(&mut l, count);
-    place_slots(&mut l);
-    l.plate = l.outer - 4.0;
-    l
-}
-
-fn single_ring(l: &mut Layout, count: usize) {
-    l.item_size = match count {
-        0..=6 => 46.0,
-        7..=8 => 44.0,
-        _ => 40.0,
-    };
-    let half = l.item_size / 2.0;
-    let mut r = HUB_RADIUS + MIN_INNER_GAP + half;
-    if count > 1 {
-        let half_angle = std::f64::consts::PI / count as f64;
-        let spread = (l.item_size + MIN_ITEM_SPACING) / (2.0 * half_angle.sin());
-        r = r.max(spread);
-    }
-    // The solid hub reads heavier than the faint plate edge, so the inner gap is kept larger for
-    // the two to look balanced.
-    l.outer = r + half + OUTER_GAP + 4.0;
     l.rings.push(Ring {
-        count,
-        radius: r,
+        count: inner,
+        radius,
         offset: 0.0,
-        hit_inner: HUB_RADIUS + 8.0,
-        hit_outer: l.outer,
+        hit_inner: HUB_RADIUS + RING_GAP / 2.0,
+        hit_outer: radius + pitch / 2.0,
         first: 0,
     });
+    if count > inner {
+        let split = radius + pitch / 2.0;
+        radius += pitch;
+        l.rings.push(Ring {
+            count: count - inner,
+            radius,
+            // Half a step, so 6 outer icons sit between the directions of the inner ones.
+            offset: 180.0 / (count - inner) as f64,
+            hit_inner: split,
+            hit_outer: radius + pitch / 2.0,
+            first: inner,
+        });
+    }
+    l.plate = radius + ITEM_SIZE / 2.0 + RING_GAP;
+    l.outer = l.plate;
+    if let Some(ring) = l.rings.last_mut() {
+        ring.hit_outer = l.outer;
+    }
+    place_slots(&mut l);
+    l
 }
 
 fn place_slots(l: &mut Layout) {
@@ -132,26 +133,31 @@ fn place_slots(l: &mut Layout) {
     }
 }
 
-/// Selection is by direction: the whole wedge of a slot is its target, plus some slack past the
-/// outer edge, so a quick flick towards an icon is enough.
+/// The slot among the first `limit` whose direction is closest to (dx, dy), on the ring at that
+/// distance from the center. Points past the outer ring count as on it.
+pub fn slot_towards(l: &Layout, limit: usize, dx: f64, dy: f64) -> Option<usize> {
+    let p = Point::new(dx, dy);
+    let dist = dx.hypot(dy);
+    let ring = l
+        .rings
+        .iter()
+        .find(|r| dist <= r.hit_outer)
+        .or(l.rings.last())?;
+    let end = (ring.first + ring.count).min(limit).min(l.slots.len());
+    let distance = |i: usize| p.distance(Point::new(l.slots[i].x, l.slots[i].y));
+    (ring.first..end).min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
+}
+
+/// Selection is by direction: the whole wedge of a slot on its ring is its target.
 pub fn hit_test(l: &Layout, dx: f64, dy: f64) -> Hit {
     let dist = dx.hypot(dy);
-    if dist <= HUB_RADIUS + 6.0 {
+    if dist <= HUB_RADIUS + RING_GAP / 2.0 {
         return Hit::Hub;
     }
-    if dist > l.outer || l.rings.is_empty() {
+    if dist > l.outer {
         return Hit::None;
     }
-    let ring = &l.rings[0];
-    let step = 360.0 / ring.count as f64;
-    let ang = dy.atan2(dx).to_degrees();
-    let rel = (ang + 90.0 - ring.offset).rem_euclid(360.0);
-    let idx = ring.first + ((rel / step).round() as usize) % ring.count;
-    if idx < l.slots.len() {
-        Hit::Slot(idx)
-    } else {
-        Hit::None
-    }
+    slot_towards(l, l.slots.len(), dx, dy).map_or(Hit::None, Hit::Slot)
 }
 
 /// Moves the center so the plate stays inside the monitor, leaving room below for the label.

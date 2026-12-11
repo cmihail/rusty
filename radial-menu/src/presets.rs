@@ -47,6 +47,10 @@ const BUILTIN_ICONS: &[(&str, &str)] = &[
     ("apps", "M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"),
     ("close", "M6 6l12 12M18 6L6 18"),
     ("search", "M11 18a7 7 0 1 0 0-14a7 7 0 1 0 0 14M21 21l-5-5"),
+    (
+        "bell",
+        "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0",
+    ),
 ];
 
 pub fn builtin_icon(name: &str) -> Option<&'static str> {
@@ -112,6 +116,12 @@ pub fn system_presets() -> Vec<Preset> {
             "close-window",
             "hyprctl dispatch 'hl.dsp.window.close()'",
             "hyprctl",
+        ),
+        preset(
+            "Notifications",
+            "preferences-system-notifications-symbolic",
+            "rusty-de --toggle-notifications",
+            "rusty-de",
         ),
         preset("Color picker", "pipette", "hyprpicker -a", "hyprpicker"),
         preset(

@@ -19,16 +19,16 @@ takes Hyprland down.
 
 ## Using the menu
 
-- **Entries**: click one (or anywhere on the ring in its direction) to run it. Hovering
-  outside the ring highlights nothing, and a click there closes the menu, or drag it around the ring to
-  move it. Up to 10 entries form one ring with labels.
-- **Center button**: opens edit mode with a settings panel (trigger buttons, chord window).
-  Click an entry to remove it, or drag it around the ring to move it. Click the center again when
+- **Entries**: click one (or anywhere on its ring in its direction) to run it, or drag it to move it.
+  Hovering outside the menu highlights nothing, and a click there closes it. Up to `max_actions`
+  entries (10 by default) are shown: the first 6 on an inner ring, the rest on an outer ring.
+- **Center button**: opens edit mode with a settings panel (trigger buttons, chord window, max entries).
+  Click an entry to remove it, or drag it to move it. Click the center again when
   done.
-- **+**: shown while there are fewer than 10 entries. It offers:
+- **+**: shown while there are fewer than `max_actions` entries. It offers:
   - App: a grid of installed apps from their .desktop files, with their icons. Type to filter, Enter
     adds the first match, the wheel scrolls.
-  - System action: lock, suspend, log out, screenshot, color picker, mute, overview, restart, power off.
+  - System action: lock, suspend, log out, screenshot, notifications (rusty-de), color picker, mute, overview, restart, power off.
     Only actions whose program is installed and that are not in the menu yet are offered.
   - Command: adds an empty entry and opens the config file in your editor on its `exec` line. The menu
     reloads the file the next time it opens.
@@ -43,6 +43,7 @@ takes Hyprland down.
 ```toml
 trigger_buttons = [273, 274]  # evdev codes: 273 right, 274 middle, 275 back, 276 forward
 chord_ms = 80                 # longest gap between the two presses
+max_actions = 10              # most entries in the menu, 1 to 18
 accent = ""                   # empty: the GTK theme's selection color, as the bar uses; or "#RRGGBB"
 font = "Ubuntu"
 icon_theme = ""               # empty: the GTK setting
@@ -54,7 +55,7 @@ icon = "Alacritty"            # icon theme name, absolute path, or a built-in ic
 exec = "alacritty"            # run with sh -c
 ```
 
-Built-in icons: lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power, code, terminal.
+Built-in icons: lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power, code, terminal, bell.
 
 A file that does not parse is reported with `notify-send`, and the menu keeps the last good version.
 

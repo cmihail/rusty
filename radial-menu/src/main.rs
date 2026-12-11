@@ -15,9 +15,11 @@ use std::rc::Rc;
 use std::time::SystemTime;
 
 use rusty_radial_menu::config::{self, Config};
+use rusty_radial_menu::hyprland;
 use rusty_radial_menu::ipc::{self, Message};
-use rusty_radial_menu::layout::{Point, Rect, MAX_ACTIONS};
+use rusty_radial_menu::layout::{Point, Rect, MAX_SLOTS};
 use rusty_radial_menu::menu::{Color, Effect, Key, Menu, Style};
+use rusty_radial_menu::notifications::opens_notifications;
 use rusty_radial_menu::windows;
 
 const APP_ID: &str = "io.github.cmihail.RustyRadialMenu";
@@ -40,6 +42,7 @@ struct Daemon {
     ticking: bool,
     /// Never shown. Its CSS color is the theme's selection color, as the bar uses.
     theme_probe: gtk4::Label,
+    warning_probe: gtk4::Label,
 }
 
 type Shared = Rc<RefCell<Daemon>>;
@@ -68,7 +71,7 @@ fn reap(mut child: std::process::Child) {
 
 /// Runs cmd through sh in its own process group, so it outlives the daemon.
 fn spawn_shell(cmd: &str) {
-    match Command::new("sh")
+    match hyprland::target_live(&mut Command::new("sh"))
         .arg("-c")
         .arg(cmd)
         .stdin(Stdio::null())
@@ -89,7 +92,7 @@ fn push_trigger(config: &Config) {
         "hl.plugin.radial_menu.set_trigger({a}, {b}, {})",
         config.chord_ms
     );
-    let child = Command::new("hyprctl")
+    let child = hyprland::target_live(&mut Command::new("hyprctl"))
         .args(["eval", &lua])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -124,9 +127,13 @@ impl Daemon {
         }
         match config::load(&self.config_path) {
             Ok(mut c) => {
-                if c.actions.len() > MAX_ACTIONS {
-                    notify(&format!("only the first {MAX_ACTIONS} actions are shown"));
-                    c.actions.truncate(MAX_ACTIONS);
+                c.max_actions = c.max_actions.clamp(1, MAX_SLOTS);
+                if c.actions.len() > c.max_actions {
+                    notify(&format!(
+                        "only the first {} actions are shown",
+                        c.max_actions
+                    ));
+                    c.actions.truncate(c.max_actions);
                 }
                 let trigger_changed = c.trigger_buttons != self.config.trigger_buttons
                     || c.chord_ms != self.config.chord_ms;
@@ -153,8 +160,10 @@ impl Daemon {
                 .map(|(r, g, b)| Color::rgba(r, g, b, 1.0))
                 .unwrap_or(defaults.accent)
         };
+        let w = self.warning_probe.color();
         Style {
             accent,
+            warning: Color::rgba(w.red().into(), w.green().into(), w.blue().into(), 1.0),
             font: self.config.font.clone(),
             icon_theme: self.config.icon_theme.clone(),
         }
@@ -167,6 +176,7 @@ impl Daemon {
         self.config.actions = menu.actions.clone();
         self.config.trigger_buttons = menu.trigger_buttons;
         self.config.chord_ms = menu.chord_ms;
+        self.config.max_actions = menu.max_actions;
 
         let content = match config::serialize(&self.config) {
             Ok(c) => c,
@@ -457,8 +467,10 @@ fn open_menu(state: &Shared, connector: &str, x: f64, y: f64) {
     let mut d = state.borrow_mut();
     let actions = d.config.actions.clone();
     let (buttons, window_ms) = (d.config.trigger_buttons, d.config.chord_ms);
+    let max_actions = d.config.max_actions;
     let menu = d.menu.as_mut().expect("menu was created above");
     menu.actions = actions;
+    menu.max_actions = max_actions;
     menu.trigger_buttons = buttons;
     menu.chord_ms = window_ms;
     menu.open(
@@ -473,9 +485,49 @@ fn open_menu(state: &Shared, connector: &str, x: f64, y: f64) {
     ensure_ticking(state);
 }
 
+/// Asks rusty-de how many notifications it holds and redraws the menu with that badge. The
+/// call is async so a busy or missing rusty-de never delays the menu, which shows no badge then.
+fn fetch_notification_count(state: &Shared) {
+    let actions = &state.borrow().config.actions;
+    if !actions.iter().any(|a| opens_notifications(&a.exec)) {
+        return;
+    }
+    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+        return;
+    };
+    let state = state.clone();
+    bus.call(
+        Some("com.cmihail.RustyDE"),
+        "/com/cmihail/RustyDE",
+        "com.cmihail.RustyDE.Notifications",
+        "Count",
+        None,
+        None,
+        gio::DBusCallFlags::NO_AUTO_START,
+        1000,
+        gio::Cancellable::NONE,
+        move |reply| {
+            let count = reply
+                .ok()
+                .and_then(|v| v.get::<(u32,)>())
+                .map_or(0, |(c,)| c);
+            let mut d = state.borrow_mut();
+            if let Some(menu) = d.menu.as_mut() {
+                menu.notification_count = count;
+            }
+            if let Some(s) = &d.surface {
+                s.area.queue_draw();
+            }
+        },
+    );
+}
+
 fn handle(state: &Shared, msg: Message) {
     match msg {
-        Message::Open { monitor, x, y } => open_menu(state, &monitor, x, y),
+        Message::Open { monitor, x, y } => {
+            open_menu(state, &monitor, x, y);
+            fetch_notification_count(state);
+        }
         Message::Hello => push_trigger(&state.borrow().config),
     }
 }
@@ -514,7 +566,8 @@ fn activate(app: &gtk4::Application) {
     let provider = gtk4::CssProvider::new();
     provider.load_from_string(
         "window.radial-menu { background: transparent; } \
-         label.radial-menu-theme-probe { color: @theme_selected_bg_color; }",
+         label.radial-menu-theme-probe { color: @theme_selected_bg_color; } \
+         label.radial-menu-warning-probe { color: @warning_color; }",
     );
     if let Some(display) = gdk::Display::default() {
         gtk4::style_context_add_provider_for_display(
@@ -535,6 +588,9 @@ fn activate(app: &gtk4::Application) {
         ticking: false,
         theme_probe: gtk4::Label::builder()
             .css_classes(["radial-menu-theme-probe"])
+            .build(),
+        warning_probe: gtk4::Label::builder()
+            .css_classes(["radial-menu-warning-probe"])
             .build(),
     }));
     state.borrow_mut().reload_config();

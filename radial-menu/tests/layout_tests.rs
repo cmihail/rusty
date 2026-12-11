@@ -1,8 +1,8 @@
 use rusty_radial_menu::layout::*;
 
 #[test]
-fn up_to_eight_slots_use_one_ring() {
-    for n in 1..=8 {
+fn up_to_six_slots_use_one_ring() {
+    for n in 1..=6 {
         let l = compute_layout(n);
         assert_eq!(l.rings.len(), 1, "{n}");
         assert_eq!(l.slots.len(), n);
@@ -10,25 +10,42 @@ fn up_to_eight_slots_use_one_ring() {
 }
 
 #[test]
-fn nine_to_twelve_slots_still_use_one_ring() {
-    for n in 9..=MAX_SLOTS {
+fn slots_past_the_sixth_go_to_an_outer_ring() {
+    for n in 7..=MAX_SLOTS {
         let l = compute_layout(n);
-        assert_eq!(l.rings.len(), 1, "{n}");
+        assert_eq!(l.rings.len(), 2, "{n}");
+        assert_eq!(l.rings[0].count, 6);
+        assert_eq!(l.rings[1].count, n - 6);
         assert_eq!(l.slots.len(), n);
     }
 }
 
 #[test]
-fn every_system_preset_fits_one_ring() {
+fn the_inner_ring_stays_in_place_when_the_outer_ring_appears() {
+    let six = compute_layout(6);
+    for n in 7..=MAX_SLOTS {
+        let l = compute_layout(n);
+        for i in 0..6 {
+            assert_eq!((l.slots[i].x, l.slots[i].y), (six.slots[i].x, six.slots[i].y));
+        }
+    }
+}
+
+#[test]
+fn every_system_preset_fits() {
     assert!(rusty_radial_menu::presets::system_presets().len() <= MAX_SLOTS);
 }
 
 #[test]
-fn neighbouring_icons_never_overlap() {
+fn icons_keep_the_ring_gap_from_each_other() {
     for n in 2..=MAX_SLOTS {
         let l = compute_layout(n);
-        let gap = l.slots[0].x.hypot(l.slots[0].y) * 2.0 * (180.0 / n as f64).to_radians().sin();
-        assert!(gap > l.item_size + 8.0, "{n}");
+        for i in 0..n {
+            for j in 0..i {
+                let d = (l.slots[i].x - l.slots[j].x).hypot(l.slots[i].y - l.slots[j].y);
+                assert!(d >= ITEM_SIZE + RING_GAP - 1e-9, "n={n} {i} {j}");
+            }
+        }
     }
 }
 
@@ -42,7 +59,7 @@ fn first_slot_is_at_the_top() {
 
 #[test]
 fn hit_test_finds_each_slot_at_its_own_position() {
-    for n in [1, 2, 5, 8, 9, 10, 12] {
+    for n in 1..=MAX_SLOTS {
         let l = compute_layout(n);
         for i in 0..n {
             assert_eq!(
@@ -96,14 +113,14 @@ fn unwrap_takes_the_short_way() {
 }
 
 #[test]
-fn hub_gap_is_at_least_the_outer_gap() {
+fn hub_rings_and_plate_edge_are_evenly_spaced() {
     for n in 1..=MAX_SLOTS {
         let l = compute_layout(n);
-        let r = l.slots[0].x.hypot(l.slots[0].y);
-        let half = l.item_size / 2.0;
-        let inner = r - half - HUB_RADIUS;
-        let outer = l.plate - r - half;
-        assert!(outer > 0.0, "{n}");
-        assert!(inner >= outer, "{n}");
+        let mut edge = HUB_RADIUS;
+        for ring in &l.rings {
+            assert!((ring.radius - ITEM_SIZE / 2.0 - edge - RING_GAP).abs() < 1e-9, "{n}");
+            edge = ring.radius + ITEM_SIZE / 2.0;
+        }
+        assert!((l.plate - edge - RING_GAP).abs() < 1e-9, "{n}");
     }
 }

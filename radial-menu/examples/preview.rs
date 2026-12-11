@@ -22,6 +22,7 @@ fn main() {
         accent: Color::rgba(0.914, 0.329, 0.125, 1.0),
         font: "Ubuntu".into(),
         icon_theme: String::new(),
+        ..Style::default()
     };
     let a = |l: &str, i: &str, e: &str| Action {
         label: l.into(),

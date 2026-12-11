@@ -8,9 +8,10 @@ use crate::apps::{filter_apps, DesktopApp};
 use crate::config::Action;
 use crate::icons::IconCache;
 use crate::layout::{
-    clamp_center, compute_layout, hit_test, unwrap_angle, Hit, Layout, Point, Rect, HUB_RADIUS,
-    MAX_ACTIONS,
+    clamp_center, compute_layout, hit_test, slot_towards, unwrap_angle, Hit, Layout, Point, Rect,
+    HUB_RADIUS, ITEM_SIZE,
 };
+use crate::notifications::{badge_text, opens_notifications};
 use crate::presets::{builtin_icon, installed, launcher_preset, system_presets, Preset};
 
 const OPEN_MS: f64 = 260.0;
@@ -21,6 +22,7 @@ const PICK_MS: f64 = 260.0;
 const DIM_MS: f64 = 180.0;
 const DIM_ALPHA: f64 = 0.32;
 const HUB_SIZE: f64 = 56.0;
+const BUILTIN_ICON_SIZE: f64 = 18.0;
 const PANEL_W: f64 = 272.0;
 const APP_CELL_W: f64 = 84.0;
 const APP_CELL_H: f64 = 92.0;
@@ -31,7 +33,7 @@ const APP_ROWS: usize = 4;
 const DRAG_THRESHOLD: f64 = 6.0;
 /// Larger outside edit mode, so a click whose hand drifts still runs the entry.
 const MAIN_DRAG_THRESHOLD: f64 = 15.0;
-const SETTINGS_PANEL_H: f64 = 286.0;
+const SETTINGS_PANEL_H: f64 = 354.0;
 
 pub const BUTTON_CHOICES: [(&str, [u32; 2]); 4] = [
     ("Right + Middle", [273, 274]),
@@ -40,6 +42,7 @@ pub const BUTTON_CHOICES: [(&str, [u32; 2]); 4] = [
     ("Middle + Back", [274, 275]),
 ];
 pub const WINDOW_CHOICES: [u32; 4] = [50, 80, 120, 160];
+pub const MAX_ACTION_CHOICES: [usize; 4] = [6, 10, 12, 18];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Color {
@@ -62,6 +65,8 @@ const RED: Color = Color::rgba(0.78, 0.086, 0.169, 1.0);
 #[derive(Debug, Clone)]
 pub struct Style {
     pub accent: Color,
+    /// The notification badge's fill, the theme's warning color as rusty-de's dock uses.
+    pub warning: Color,
     pub font: String,
     pub icon_theme: String,
 }
@@ -70,6 +75,7 @@ impl Default for Style {
     fn default() -> Self {
         Self {
             accent: Color::rgba(0.914, 0.329, 0.125, 1.0),
+            warning: Color::rgba(0.976, 0.608, 0.067, 1.0),
             font: "Sans".into(),
             icon_theme: String::new(),
         }
@@ -110,6 +116,7 @@ struct SlotItem {
     icon: String,
     is_plus: bool,
     has_image: bool,
+    badge: Option<String>,
 }
 
 impl SlotItem {
@@ -120,6 +127,7 @@ impl SlotItem {
             icon: icon.into(),
             is_plus: false,
             has_image: false,
+            badge: None,
         }
     }
 }
@@ -229,6 +237,9 @@ pub struct Menu {
     pub actions: Vec<Action>,
     pub trigger_buttons: [u32; 2],
     pub chord_ms: u32,
+    pub max_actions: usize,
+    /// Shown as a badge on the entry that opens the notifications panel.
+    pub notification_count: u32,
 
     style: Style,
     icons: IconCache,
@@ -261,7 +272,7 @@ pub struct Menu {
     query: String,
     app_scroll: usize,
     app_hover: AppHover,
-    /// Settings panel option under the pointer: 0..4 buttons, 10..14 windows.
+    /// Settings panel option under the pointer: 0..4 buttons, 10..14 windows, 20..24 max entries.
     panel_hover: Option<usize>,
     drag: Option<Drag>,
 }
@@ -273,6 +284,8 @@ impl Menu {
             actions: Vec::new(),
             trigger_buttons: [273, 274],
             chord_ms: 80,
+            max_actions: 10,
+            notification_count: 0,
             style,
             icons,
             layout: Layout::default(),
@@ -338,7 +351,7 @@ impl Menu {
         self.apps_loaded = true;
     }
 
-    /// Slot position of item i on the current ring, in monitor coordinates.
+    /// Slot position of item i in monitor coordinates.
     pub fn slot_pos(&self, i: usize) -> Point {
         let s = self.layout.slots[i];
         Point::new(self.center.x + s.x, self.center.y + s.y)
@@ -403,9 +416,12 @@ impl Menu {
                 icon: a.icon.clone(),
                 is_plus: false,
                 has_image: builtin_icon(&a.icon).is_none(),
+                badge: opens_notifications(&a.exec)
+                    .then(|| badge_text(self.notification_count))
+                    .flatten(),
             })
             .collect();
-        if self.actions.len() < MAX_ACTIONS {
+        if self.actions.len() < self.max_actions {
             items.push(SlotItem {
                 is_plus: true,
                 ..SlotItem::new("Add action", "", "plus")
@@ -560,24 +576,16 @@ impl Menu {
         true
     }
 
-    /// The action slot whose direction is closest to p. The + slot is never a target.
+    /// The action slot whose direction is closest to p, on the ring p is over. The + slot is never
+    /// a target.
     fn drag_target(&self, p: Point, current: usize) -> usize {
         let (dx, dy) = (p.x - self.center.x, p.y - self.center.y);
         let n = self.actions.len();
-        let count = self.layout.slots.len();
-        if dx.hypot(dy) < HUB_RADIUS || n == 0 || count == 0 {
+        if dx.hypot(dy) < HUB_RADIUS || n == 0 {
             return current;
         }
-        let step = 360.0 / count as f64;
-        let f = (dy.atan2(dx).to_degrees() + 90.0).rem_euclid(360.0) / step;
-        let idx = f.round() as usize % count;
-        if idx < n {
-            idx
-        } else if f < n as f64 {
-            n - 1
-        } else {
-            0
-        }
+        // None when + is alone on the outer ring, which is past the last entry.
+        slot_towards(&self.layout, n, dx, dy).unwrap_or(n - 1)
     }
 
     /// A primary-button release at p. Finishes a move, or runs or removes the pressed entry.
@@ -627,6 +635,9 @@ impl Menu {
                 }
                 if self.settings_window_rect(i).contains(p) {
                     panel_hover = Some(10 + i);
+                }
+                if self.max_action_choice_enabled(i) && self.settings_max_rect(i).contains(p) {
+                    panel_hover = Some(20 + i);
                 }
             }
         }
@@ -691,11 +702,19 @@ impl Menu {
         Effect::default()
     }
 
+    /// A limit below the current entry count is not offered, so no entry is ever dropped.
+    fn max_action_choice_enabled(&self, i: usize) -> bool {
+        MAX_ACTION_CHOICES[i] >= self.actions.len()
+    }
+
     fn pick_setting(&mut self, h: usize) -> Effect {
         if h < 10 {
             self.trigger_buttons = BUTTON_CHOICES[h].1;
-        } else {
+        } else if h < 20 {
             self.chord_ms = WINDOW_CHOICES[h - 10];
+        } else {
+            self.max_actions = MAX_ACTION_CHOICES[h - 20];
+            self.relayout_in_place();
         }
         Effect {
             save: true,
@@ -752,12 +771,7 @@ impl Menu {
         e
     }
 
-    fn remove_action(&mut self, idx: usize, p: Point) -> Effect {
-        self.actions.remove(idx);
-        if idx < self.anim.len() {
-            self.anim.remove(idx);
-        }
-        self.hover = Hit::None;
+    fn relayout_in_place(&mut self) {
         let before = self.center;
         self.relayout();
         // Keep slots sliding from where they were, even if the clamped center moved.
@@ -765,6 +779,15 @@ impl Menu {
             a.x += before.x - self.center.x;
             a.y += before.y - self.center.y;
         }
+    }
+
+    fn remove_action(&mut self, idx: usize, p: Point) -> Effect {
+        self.actions.remove(idx);
+        if idx < self.anim.len() {
+            self.anim.remove(idx);
+        }
+        self.hover = Hit::None;
+        self.relayout_in_place();
         self.pointer_move(p);
         Effect {
             save: true,
@@ -993,6 +1016,11 @@ impl Menu {
         Rect::new(p.x + 18.0 + i as f64 * (w + 6.0), p.y + 184.0, w, 32.0)
     }
 
+    fn settings_max_rect(&self, i: usize) -> Rect {
+        let r = self.settings_window_rect(i);
+        Rect::new(r.x, r.y + 68.0, r.w, r.h)
+    }
+
     fn apps_panel_size(&self) -> (f64, f64) {
         (
             APP_COLUMNS as f64 * APP_CELL_W + 2.0 * APP_PAD,
@@ -1065,6 +1093,29 @@ impl Menu {
         );
         pangocairo::functions::show_layout(cr, &layout);
         // Text leaves a current point behind, which the next arc would join with a line.
+        cr.new_path();
+    }
+
+    /// A pill in the warning color with `text` centered on (bx, by), ringed like the remove badge.
+    fn draw_count_badge(&self, cr: &Context, text: &str, bx: f64, by: f64) {
+        let px = 11.0;
+        let inner = 7.5;
+        let half = (self.text_width(cr, text, px, true) / 2.0 - inner + 3.0).max(0.0);
+        for (radius, color) in [(inner + 1.5, None), (inner, Some(self.style.warning))] {
+            pill(cr, bx, by, half, radius);
+            match color {
+                Some(c) => set_color(cr, c, 1.0),
+                None => cr.set_source_rgba(0.125, 0.125, 0.125, 1.0),
+            }
+            let _ = cr.fill();
+        }
+        let layout = pangocairo::functions::create_layout(cr);
+        layout.set_font_description(Some(&self.font(px, true)));
+        layout.set_text(text);
+        let (w, h) = layout.pixel_size();
+        set_color(cr, TEXT, 1.0);
+        cr.move_to(bx - w as f64 / 2.0, by - h as f64 / 2.0);
+        pangocairo::functions::show_layout(cr, &layout);
         cr.new_path();
     }
 
@@ -1250,26 +1301,27 @@ impl Menu {
         h: f64,
         dragged: bool,
     ) {
-        let size = self.layout.item_size;
         let edit = self.mode == Mode::Settings;
         let (x, y) = (pose.x, pose.y);
         let mut s = pose.s;
         s *= 1.0 + 0.12 * h;
-        let r = size / 2.0 * s;
+        let r = ITEM_SIZE / 2.0 * s;
 
         cr.push_group();
         self.draw_slot_disc(cr, it, x, y, r, h, dragged);
 
-        let icon_size = if it.has_image {
-            size * 0.66 * s
+        let icon_size = s * if it.has_image {
+            ITEM_SIZE * 0.66
         } else {
-            (if size >= 44.0 { 20.0 } else { 18.0 }) * s
+            BUILTIN_ICON_SIZE
         };
         let stroke = if h > 0.5 { "ffffff" } else { "f0f0f0" };
         self.draw_icon(cr, &it.icon, x, y, icon_size, scale, stroke);
 
         if edit && !it.is_plus && !dragged {
             draw_remove_badge(cr, x + r * 0.72, y - r * 0.72);
+        } else if let (false, Some(text)) = (edit, &it.badge) {
+            self.draw_count_badge(cr, text, x + r * 0.72, y - r * 0.72);
         }
         let _ = cr.pop_group_to_source();
         let _ = cr.paint_with_alpha(pose.alpha);
@@ -1470,8 +1522,30 @@ impl Menu {
                 &ms.to_string(),
             );
         }
-        self.draw_settings_label(cr, p, 230.0, "Click an entry on the ring to remove it.");
-        self.draw_settings_label(cr, p, 248.0, "Drag an entry to move it.");
+        self.draw_settings_label(cr, p, 230.0, "Max entries");
+        self.draw_max_action_choices(cr);
+        self.draw_settings_label(cr, p, 298.0, "Click an entry on the ring to remove it.");
+        self.draw_settings_label(cr, p, 316.0, "Drag an entry to move it.");
+    }
+
+    fn draw_max_action_choices(&self, cr: &Context) {
+        for (i, n) in MAX_ACTION_CHOICES.iter().enumerate() {
+            let enabled = self.max_action_choice_enabled(i);
+            if !enabled {
+                cr.push_group();
+            }
+            self.draw_settings_option(
+                cr,
+                self.settings_max_rect(i),
+                *n == self.max_actions,
+                self.panel_hover == Some(20 + i),
+                &n.to_string(),
+            );
+            if !enabled {
+                let _ = cr.pop_group_to_source();
+                let _ = cr.paint_with_alpha(0.35);
+            }
+        }
     }
 
     fn draw_settings_label(&self, cr: &Context, p: Rect, dy: f64, text: &str) {
@@ -1701,6 +1775,15 @@ impl Menu {
             let _ = cr.fill();
         }
     }
+}
+
+/// A horizontal pill: two half circles of `radius` whose centers are `half` from (cx, cy).
+fn pill(cr: &Context, cx: f64, cy: f64, half: f64, radius: f64) {
+    use std::f64::consts::PI;
+    cr.new_sub_path();
+    cr.arc(cx + half, cy, radius, -PI / 2.0, PI / 2.0);
+    cr.arc(cx - half, cy, radius, PI / 2.0, 3.0 * PI / 2.0);
+    cr.close_path();
 }
 
 fn draw_remove_badge(cr: &Context, bx: f64, by: f64) {

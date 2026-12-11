@@ -227,6 +227,25 @@ pub fn load_icon_file(path: &Path, px: i32) -> Option<ImageSurface> {
     }
 }
 
+/// Paints every pixel in the rgb_hex color, keeping its alpha, as GTK does for symbolic icons.
+pub fn tint(mut surf: ImageSurface, rgb_hex: &str) -> Option<ImageSurface> {
+    let rgb = u32::from_str_radix(rgb_hex, 16).ok()?;
+    let [_, r, g, b] = rgb.to_be_bytes();
+    {
+        let mut data = surf.data().ok()?;
+        for px in data.as_chunks_mut::<4>().0 {
+            let a = px[3] as u32;
+            let pm = |c: u8| (c as u32 * a / 255) as u8;
+            // cairo ARGB32 is premultiplied BGRA in memory.
+            px[0] = pm(b);
+            px[1] = pm(g);
+            px[2] = pm(r);
+        }
+    }
+    surf.mark_dirty();
+    Some(surf)
+}
+
 /// Loaded surfaces, keyed by name, pixel size and stroke color.
 pub struct IconCache {
     finder: IconFinder,
@@ -250,7 +269,12 @@ impl IconCache {
         let surf = if let Some(path) = builtin_icon(name) {
             render_svg(builtin_svg(path, stroke_hex).as_bytes(), px)
         } else {
-            self.finder.find(name).and_then(|p| load_icon_file(&p, px))
+            let surf = self.finder.find(name).and_then(|p| load_icon_file(&p, px));
+            if name.ends_with("-symbolic") {
+                surf.and_then(|s| tint(s, stroke_hex))
+            } else {
+                surf
+            }
         };
         self.surfaces.insert(key, surf.clone());
         surf

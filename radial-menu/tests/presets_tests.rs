@@ -17,9 +17,13 @@ fn close_window_preset_uses_its_builtin_icon() {
 }
 
 #[test]
-fn every_preset_icon_is_builtin() {
+fn every_preset_icon_is_builtin_or_symbolic() {
     for p in system_presets() {
-        assert!(builtin_icon(&p.action.icon).is_some(), "{}", p.action.icon);
+        let icon = &p.action.icon;
+        assert!(
+            builtin_icon(icon).is_some() || icon.ends_with("-symbolic"),
+            "{icon}"
+        );
     }
 }
 
@@ -35,9 +39,14 @@ fn launcher_preset_runs_the_dock_launcher() {
         preset.action.exec,
         "\"$HOME/.local/bin/rusty-universal-search-wrapped\""
     );
-    assert_eq!(preset.requires, "~/.local/bin/rusty-universal-search-wrapped");
+    assert_eq!(
+        preset.requires,
+        "~/.local/bin/rusty-universal-search-wrapped"
+    );
     assert!(builtin_icon(&preset.action.icon).is_some());
-    assert!(system_presets().iter().all(|p| p.action.label != "Launcher"));
+    assert!(system_presets()
+        .iter()
+        .all(|p| p.action.label != "Launcher"));
 }
 
 #[test]
@@ -46,4 +55,18 @@ fn installed_resolves_home_relative_paths() {
     assert!(!rusty_radial_menu::presets::installed(
         "~/.no-such-radial-menu-launcher"
     ));
+}
+
+#[test]
+fn notifications_preset_toggles_the_rusty_de_panel() {
+    let preset = system_presets()
+        .into_iter()
+        .find(|p| p.action.label == "Notifications")
+        .expect("Notifications preset");
+    assert_eq!(preset.action.exec, "rusty-de --toggle-notifications");
+    assert_eq!(preset.requires, "rusty-de");
+    assert_eq!(
+        preset.action.icon,
+        "preferences-system-notifications-symbolic"
+    );
 }

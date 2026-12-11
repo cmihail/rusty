@@ -471,6 +471,16 @@ impl Dock {
         }
     }
 
+    /// GTK keeps top-level windows alive until they are destroyed, even without references here.
+    pub fn close(&self) {
+        let state = &self._state;
+        cancel_show(state);
+        cancel_hide(state);
+        dismiss_popover(state);
+        self._trigger.destroy();
+        state.window.destroy();
+    }
+
     fn layer_window(
         app: &gtk4::Application,
         monitor: &Monitor,

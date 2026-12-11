@@ -1082,5 +1082,6 @@ impl Drop for Bar {
         // Hide and close the window before dropping
         self._window.set_visible(false);
         self._window.close();
+        self._dock.close();
     }
 }

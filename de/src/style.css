@@ -35,6 +35,22 @@ window.NotificationPopups {
   padding: 0;
 }
 
+window.NotificationsPanel {
+  background-color: transparent;
+}
+
+box.NotificationsPanelContent {
+  background-color: @theme_bg_color;
+  border: 1px solid @borders;
+  border-radius: 12px;
+  padding: 8px;
+}
+
+label.NotificationsPanelEmpty {
+  padding: 16px;
+  opacity: 0.7;
+}
+
 window.OnScreenDisplay {
   background-color: transparent;
 }

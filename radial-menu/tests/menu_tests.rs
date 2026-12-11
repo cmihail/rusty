@@ -159,7 +159,7 @@ fn settings_panel_changes_button_and_window() {
     // The panel sits to the right of the ring when there is room.
     let px = m.center().x + m.layout().plate + 24.0;
     let e = m.click(
-        Point::new(px + 18.0 + 130.0, m.center().y - 143.0 + 74.0 + 10.0),
+        Point::new(px + 18.0 + 130.0, m.center().y - 177.0 + 74.0 + 10.0),
         1100.0,
     );
     assert!(e.save);
@@ -167,12 +167,50 @@ fn settings_panel_changes_button_and_window() {
     let e = m.click(
         Point::new(
             px + 18.0 + 3.0 * 60.0 + 10.0,
-            m.center().y - 143.0 + 184.0 + 10.0,
+            m.center().y - 177.0 + 184.0 + 10.0,
         ),
         1200.0,
     );
     assert!(e.save);
     assert_eq!(m.chord_ms, 160);
+}
+
+fn click_max_choice(m: &mut Menu, i: usize) -> rusty_radial_menu::menu::Effect {
+    let px = m.center().x + m.layout().plate + 24.0;
+    let y = m.center().y - 177.0 + 252.0 + 10.0;
+    m.click(Point::new(px + 18.0 + i as f64 * 60.0 + 10.0, y), 1100.0)
+}
+
+#[test]
+fn settings_panel_changes_max_entries() {
+    let mut m = open_menu(7);
+    m.click(m.center(), 1000.0);
+    let slots = m.layout().slots.len();
+    let e = click_max_choice(&mut m, 0);
+    assert!(!e.save, "6 is below the 7 entries, so it is not offered");
+    assert_eq!(m.max_actions, 10);
+    let e = click_max_choice(&mut m, 2);
+    assert!(e.save);
+    assert_eq!(m.max_actions, 12);
+    assert_eq!(m.actions.len(), 7);
+    assert_eq!(m.layout().slots.len(), slots);
+    let e = click_max_choice(&mut m, 3);
+    assert!(e.save);
+    assert_eq!(m.max_actions, 18);
+}
+
+#[test]
+fn plus_is_hidden_at_max_entries() {
+    let mut m = Menu::new(Style::default());
+    m.actions = (0..6)
+        .map(|i| action(&format!("A{i}"), "terminal", &format!("cmd{i}")))
+        .collect();
+    m.max_actions = 6;
+    m.open(Point::new(960.0, 540.0), MON, 0.0);
+    assert_eq!(m.layout().slots.len(), 6);
+    m.max_actions = 8;
+    m.open(Point::new(960.0, 540.0), MON, 0.0);
+    assert_eq!(m.layout().slots.len(), 7);
 }
 
 #[test]
@@ -213,6 +251,27 @@ fn dragging_an_entry_in_settings_moves_it() {
     assert!(e.save);
     assert_eq!(labels(&m), ["A1", "A2", "A0", "A3"]);
     assert_eq!(m.mode(), Mode::Settings);
+}
+
+#[test]
+fn dragging_moves_an_entry_between_the_rings() {
+    let mut m = open_menu(9);
+    m.click(m.center(), 1000.0);
+    m.click(m.slot_pos(0), 1100.0);
+    m.pointer_move(m.slot_pos(7));
+    let e = m.release(m.slot_pos(7), 1150.0);
+    assert!(e.save);
+    assert_eq!(labels(&m), ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A0", "A8"]);
+}
+
+#[test]
+fn dragging_onto_a_plus_alone_on_the_outer_ring_moves_to_the_end() {
+    let mut m = open_menu(6);
+    m.click(m.center(), 1000.0);
+    m.click(m.slot_pos(0), 1100.0);
+    m.pointer_move(m.slot_pos(6));
+    m.release(m.slot_pos(6), 1150.0);
+    assert_eq!(labels(&m), ["A1", "A2", "A3", "A4", "A5", "A0"]);
 }
 
 #[test]
@@ -302,4 +361,25 @@ fn launcher_is_the_fourth_add_choice_when_installed() {
     assert_eq!(m.actions.len(), 2);
     assert_eq!(m.actions[1].label, "Launcher");
     assert_eq!(m.actions[1].icon, "search");
+}
+
+fn render_with_count(exec: &str, count: u32) -> Vec<u8> {
+    let mut m = Menu::new(Style::default());
+    m.actions = vec![action("Entry", "terminal", exec)];
+    m.notification_count = count;
+    m.open(Point::new(960.0, 540.0), MON, 0.0);
+    m.tick(1000.0);
+    let mut surf = cairo::ImageSurface::create(cairo::Format::ARgb32, 1920, 1080).unwrap();
+    let cr = cairo::Context::new(&surf).unwrap();
+    m.draw(&cr, 1.0);
+    drop(cr);
+    let pixels = surf.data().unwrap().to_vec();
+    pixels
+}
+
+#[test]
+fn count_badge_is_drawn_only_on_the_notifications_entry() {
+    let exec = "rusty-de --toggle-notifications";
+    assert!(render_with_count(exec, 0) != render_with_count(exec, 3));
+    assert!(render_with_count("cmd", 0) == render_with_count("cmd", 3));
 }

@@ -1,4 +1,6 @@
 use rusty_de::service::notifications::*;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 #[test]
 fn test_urgency_from_u8_low() {
@@ -46,6 +48,37 @@ fn test_notification_action_creation() {
 
     assert_eq!(action.id, "action1");
     assert_eq!(action.label, "Click me");
+}
+
+#[test]
+fn test_counter_follows_the_shared_list_from_another_thread() {
+    let list = Arc::new(Mutex::new(HashMap::new()));
+    let counter = NotificationCounter::new(list.clone());
+    assert_eq!(counter.count(), 0);
+
+    let notification = Notification {
+        id: 7,
+        app_name: "Test App".to_string(),
+        app_icon: String::new(),
+        summary: "Summary".to_string(),
+        body: String::new(),
+        actions: vec![],
+        urgency: Urgency::Normal,
+        time: 0,
+        expire_timeout: -1,
+        transient: false,
+        category: None,
+        desktop_entry: None,
+    };
+    list.lock().unwrap().insert(7, notification);
+    let remote = counter.clone();
+    assert_eq!(
+        std::thread::spawn(move || remote.count()).join().unwrap(),
+        1
+    );
+
+    list.lock().unwrap().remove(&7);
+    assert_eq!(counter.count(), 0);
 }
 
 #[test]

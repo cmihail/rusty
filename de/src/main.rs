@@ -12,6 +12,7 @@ mod window;
 const APP_ID: &str = "com.cmihail.rusty-de";
 const DBUS_NAME: &str = "com.cmihail.RustyDE";
 const DBUS_PATH: &str = "/com/cmihail/RustyDE";
+const NOTIFICATIONS_INTERFACE: &str = "com.cmihail.RustyDE.Notifications";
 
 #[derive(Parser, Debug)]
 #[command(name = "rusty-de")]
@@ -20,6 +21,10 @@ struct Args {
     /// Toggle the control center
     #[arg(long)]
     toggle_control_center: bool,
+
+    /// Toggle the notifications panel at the cursor
+    #[arg(long)]
+    toggle_notifications: bool,
 }
 
 fn main() {
@@ -27,12 +32,7 @@ fn main() {
 
     let args = Args::parse();
 
-    // If toggle flag is set, send D-Bus message and exit
-    if args.toggle_control_center {
-        if let Err(e) = toggle_control_center_via_dbus() {
-            eprintln!("Failed to toggle control center: {}", e);
-            std::process::exit(1);
-        }
+    if run_toggle_flag(&args) {
         return;
     }
 
@@ -178,6 +178,7 @@ fn setup_on_screen_display(app: &Application) {
 
 fn setup_notification_popups(app: &Application) {
     let _popups = window::notification_popups::NotificationPopups::new(app);
+    window::notifications_panel::init(app);
 }
 
 fn attach_monitor_property_listener(
@@ -414,16 +415,32 @@ fn spawn_config_reload_task(rx: async_channel::Receiver<()>) {
     });
 }
 
+/// Sends the toggle a flag asks for over D-Bus. Returns whether a flag was given.
+fn run_toggle_flag(args: &Args) -> bool {
+    // If toggle flag is set, send D-Bus message and exit
+    let (result, what) = if args.toggle_control_center {
+        (toggle_control_center_via_dbus(), "control center")
+    } else if args.toggle_notifications {
+        (call_dbus_toggle(NOTIFICATIONS_INTERFACE), "notifications")
+    } else {
+        return false;
+    };
+    if let Err(e) = result {
+        eprintln!("Failed to toggle {}: {}", what, e);
+        std::process::exit(1);
+    }
+    true
+}
+
 fn toggle_control_center_via_dbus() -> Result<(), Box<dyn std::error::Error>> {
+    call_dbus_toggle("com.cmihail.RustyDE.ControlCenter")
+}
+
+fn call_dbus_toggle(interface: &str) -> Result<(), Box<dyn std::error::Error>> {
     use zbus::blocking::Connection;
 
     let connection = Connection::session()?;
-    let proxy = zbus::blocking::Proxy::new(
-        &connection,
-        DBUS_NAME,
-        DBUS_PATH,
-        "com.cmihail.RustyDE.ControlCenter",
-    )?;
+    let proxy = zbus::blocking::Proxy::new(&connection, DBUS_NAME, DBUS_PATH, interface)?;
 
     proxy.call_method("Toggle", &())?;
     Ok(())
@@ -437,6 +454,36 @@ struct ControlCenterInterface {
 impl ControlCenterInterface {
     fn toggle(&self) {
         let _ = self.toggle_tx.send_blocking(());
+    }
+}
+
+struct NotificationsInterface {
+    toggle_tx: async_channel::Sender<()>,
+    counter: service::notifications::NotificationCounter,
+}
+
+#[zbus::interface(name = "com.cmihail.RustyDE.Notifications")]
+impl NotificationsInterface {
+    fn toggle(&self) {
+        let _ = self.toggle_tx.send_blocking(());
+    }
+
+    /// How many notifications the panel lists, for the radial menu's badge.
+    fn count(&self) -> u32 {
+        self.counter.count()
+    }
+}
+
+fn notifications_interface() -> NotificationsInterface {
+    let (toggle_tx, toggle_rx) = async_channel::unbounded::<()>();
+    glib::spawn_future_local(async move {
+        while toggle_rx.recv().await.is_ok() {
+            window::notifications_panel::toggle();
+        }
+    });
+    NotificationsInterface {
+        toggle_tx,
+        counter: service::notifications::Notifications::instance().counter(),
     }
 }
 
@@ -494,6 +541,7 @@ fn control_center_interface(
 fn setup_dbus_server(bars: std::rc::Rc<std::cell::RefCell<Vec<window::bar::Bar>>>) {
     let interface = control_center_interface(bars);
     let launcher = launcher_interface();
+    let notifications = notifications_interface();
 
     // Setup D-Bus server on separate thread
     std::thread::spawn(move || {
@@ -514,6 +562,14 @@ fn setup_dbus_server(bars: std::rc::Rc<std::cell::RefCell<Vec<window::bar::Bar>>
 
             if let Err(e) = connection.object_server().at(DBUS_PATH, launcher).await {
                 eprintln!("Failed to register D-Bus launcher: {}", e);
+            }
+
+            if let Err(e) = connection
+                .object_server()
+                .at(DBUS_PATH, notifications)
+                .await
+            {
+                eprintln!("Failed to register D-Bus notifications: {}", e);
             }
 
             if let Err(e) = connection.request_name(DBUS_NAME).await {

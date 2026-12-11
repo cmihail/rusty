@@ -1,8 +1,10 @@
 pub mod apps;
 pub mod config;
+pub mod hyprland;
 pub mod icons;
 pub mod ipc;
 pub mod layout;
 pub mod menu;
+pub mod notifications;
 pub mod presets;
 pub mod windows;
