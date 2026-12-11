@@ -1,4 +1,4 @@
-//! Daemon that shows the radial menu. The radial-menu Hyprland plugin detects the double click and
+//! Daemon that shows the radial menu. The radial-menu Hyprland plugin detects the mouse chord and
 //! sends `open <monitor> <x> <y>` over a datagram socket; the menu is drawn in a full-screen
 //! layer-shell surface on that monitor.
 
@@ -82,11 +82,12 @@ fn spawn_shell(cmd: &str) {
     }
 }
 
-/// Tells the plugin which button and window to use. It keeps them until it is unloaded.
+/// Tells the plugin which buttons and window to use. It keeps them until it is unloaded.
 fn push_trigger(config: &Config) {
+    let [a, b] = config.trigger_buttons;
     let lua = format!(
-        "hl.plugin.radial_menu.set_trigger({}, {})",
-        config.trigger_button, config.double_click_ms
+        "hl.plugin.radial_menu.set_trigger({a}, {b}, {})",
+        config.chord_ms
     );
     let child = Command::new("hyprctl")
         .args(["eval", &lua])
@@ -127,8 +128,8 @@ impl Daemon {
                     notify(&format!("only the first {MAX_ACTIONS} actions are shown"));
                     c.actions.truncate(MAX_ACTIONS);
                 }
-                let trigger_changed = c.trigger_button != self.config.trigger_button
-                    || c.double_click_ms != self.config.double_click_ms;
+                let trigger_changed = c.trigger_buttons != self.config.trigger_buttons
+                    || c.chord_ms != self.config.chord_ms;
                 self.config = c;
                 self.config_mtime = current;
                 if trigger_changed {
@@ -161,11 +162,11 @@ impl Daemon {
 
     fn save(&mut self, edit_command: bool) {
         let Some(menu) = &self.menu else { return };
-        let trigger_changed = menu.trigger_button != self.config.trigger_button
-            || menu.double_click_ms != self.config.double_click_ms;
+        let trigger_changed = menu.trigger_buttons != self.config.trigger_buttons
+            || menu.chord_ms != self.config.chord_ms;
         self.config.actions = menu.actions.clone();
-        self.config.trigger_button = menu.trigger_button;
-        self.config.double_click_ms = menu.double_click_ms;
+        self.config.trigger_buttons = menu.trigger_buttons;
+        self.config.chord_ms = menu.chord_ms;
 
         let content = match config::serialize(&self.config) {
             Ok(c) => c,
@@ -455,11 +456,11 @@ fn open_menu(state: &Shared, connector: &str, x: f64, y: f64) {
     let geometry = monitor.geometry();
     let mut d = state.borrow_mut();
     let actions = d.config.actions.clone();
-    let (button, window_ms) = (d.config.trigger_button, d.config.double_click_ms);
+    let (buttons, window_ms) = (d.config.trigger_buttons, d.config.chord_ms);
     let menu = d.menu.as_mut().expect("menu was created above");
     menu.actions = actions;
-    menu.trigger_button = button;
-    menu.double_click_ms = window_ms;
+    menu.trigger_buttons = buttons;
+    menu.chord_ms = window_ms;
     menu.open(
         Point::new(x, y),
         Rect::new(0.0, 0.0, geometry.width() as f64, geometry.height() as f64),

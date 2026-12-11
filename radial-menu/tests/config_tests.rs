@@ -12,8 +12,8 @@ fn missing_file_is_the_default() {
 #[test]
 fn round_trips_actions_and_settings() {
     let mut c = Config {
-        trigger_button: 274,
-        double_click_ms: 300,
+        trigger_buttons: [273, 275],
+        chord_ms: 120,
         ..Default::default()
     };
     c.actions.push(Action {
@@ -29,7 +29,7 @@ fn round_trips_actions_and_settings() {
 #[test]
 fn partial_file_keeps_defaults() {
     let c = parse("[[actions]]\nlabel = \"T\"\n").unwrap();
-    assert_eq!(c.trigger_button, 273);
+    assert_eq!(c.trigger_buttons, [273, 274]);
     assert_eq!(c.actions[0].exec, "");
 }
 

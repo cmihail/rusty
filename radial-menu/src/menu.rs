@@ -33,13 +33,13 @@ const DRAG_THRESHOLD: f64 = 6.0;
 const MAIN_DRAG_THRESHOLD: f64 = 15.0;
 const SETTINGS_PANEL_H: f64 = 286.0;
 
-pub const BUTTON_CHOICES: [(&str, u32); 4] = [
-    ("Right", 273),
-    ("Middle", 274),
-    ("Back", 275),
-    ("Forward", 276),
+pub const BUTTON_CHOICES: [(&str, [u32; 2]); 4] = [
+    ("Right + Middle", [273, 274]),
+    ("Right + Back", [273, 275]),
+    ("Right + Forward", [273, 276]),
+    ("Middle + Back", [274, 275]),
 ];
-pub const WINDOW_CHOICES: [u32; 4] = [200, 250, 300, 350];
+pub const WINDOW_CHOICES: [u32; 4] = [50, 80, 120, 160];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Color {
@@ -227,8 +227,8 @@ fn app_action(app: &DesktopApp) -> Action {
 
 pub struct Menu {
     pub actions: Vec<Action>,
-    pub trigger_button: u32,
-    pub double_click_ms: u32,
+    pub trigger_buttons: [u32; 2],
+    pub chord_ms: u32,
 
     style: Style,
     icons: IconCache,
@@ -271,8 +271,8 @@ impl Menu {
         let icons = IconCache::new(&style.icon_theme);
         Self {
             actions: Vec::new(),
-            trigger_button: 273,
-            double_click_ms: 250,
+            trigger_buttons: [273, 274],
+            chord_ms: 80,
             style,
             icons,
             layout: Layout::default(),
@@ -693,9 +693,9 @@ impl Menu {
 
     fn pick_setting(&mut self, h: usize) -> Effect {
         if h < 10 {
-            self.trigger_button = BUTTON_CHOICES[h].1;
+            self.trigger_buttons = BUTTON_CHOICES[h].1;
         } else {
-            self.double_click_ms = WINDOW_CHOICES[h - 10];
+            self.chord_ms = WINDOW_CHOICES[h - 10];
         }
         Effect {
             save: true,
@@ -1450,22 +1450,22 @@ impl Menu {
             TEXT,
             false,
         );
-        self.draw_settings_label(cr, p, 52.0, "Trigger button (double click)");
-        for (i, (label, code)) in BUTTON_CHOICES.iter().enumerate() {
+        self.draw_settings_label(cr, p, 52.0, "Trigger (press both buttons)");
+        for (i, (label, codes)) in BUTTON_CHOICES.iter().enumerate() {
             self.draw_settings_option(
                 cr,
                 self.settings_button_rect(i),
-                *code == self.trigger_button,
+                *codes == self.trigger_buttons,
                 self.panel_hover == Some(i),
-                &format!("{label} · {code}"),
+                label,
             );
         }
-        self.draw_settings_label(cr, p, 162.0, "Double-click window (ms)");
+        self.draw_settings_label(cr, p, 162.0, "Chord window (ms)");
         for (i, ms) in WINDOW_CHOICES.iter().enumerate() {
             self.draw_settings_option(
                 cr,
                 self.settings_window_rect(i),
-                *ms == self.double_click_ms,
+                *ms == self.chord_ms,
                 self.panel_hover == Some(10 + i),
                 &ms.to_string(),
             );

@@ -1,7 +1,7 @@
 //! Ring geometry in logical pixels, relative to the menu center. All slots sit on one ring. Past 8
 //! slots the ring widens, icons shrink and the label moves below the ring.
 
-pub const MAX_ACTIONS: usize = 8;
+pub const MAX_ACTIONS: usize = 10;
 /// Fits every system preset, so the system submenu never needs a second ring.
 pub const MAX_SLOTS: usize = 12;
 pub const HUB_RADIUS: f64 = 28.0;
@@ -139,7 +139,7 @@ pub fn hit_test(l: &Layout, dx: f64, dy: f64) -> Hit {
     if dist <= HUB_RADIUS + 6.0 {
         return Hit::Hub;
     }
-    if dist > l.outer + 60.0 || l.rings.is_empty() {
+    if dist > l.outer || l.rings.is_empty() {
         return Hit::None;
     }
     let ring = &l.rings[0];

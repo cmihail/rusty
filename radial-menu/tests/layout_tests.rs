@@ -59,14 +59,21 @@ fn hit_test_center_and_outside() {
     let l = compute_layout(6);
     assert_eq!(hit_test(&l, 0.0, 0.0), Hit::Hub);
     assert_eq!(hit_test(&l, 10.0, -10.0), Hit::Hub);
-    assert_eq!(hit_test(&l, 0.0, -(l.outer + 61.0)), Hit::None);
+    assert_eq!(hit_test(&l, 0.0, -(l.outer + 1.0)), Hit::None);
 }
 
 #[test]
-fn hit_test_picks_by_direction_past_the_icon() {
+fn hit_test_picks_by_direction_inside_the_ring() {
     let l = compute_layout(4);
-    assert_eq!(hit_test(&l, 0.0, -(l.outer + 40.0)), Hit::Slot(0));
-    assert_eq!(hit_test(&l, l.outer + 40.0, 3.0), Hit::Slot(1));
+    assert_eq!(hit_test(&l, 0.0, -(l.outer - 1.0)), Hit::Slot(0));
+    assert_eq!(hit_test(&l, l.outer - 1.0, 3.0), Hit::Slot(1));
+}
+
+#[test]
+fn hit_test_ignores_points_just_past_the_ring() {
+    let l = compute_layout(4);
+    assert_eq!(hit_test(&l, 0.0, -(l.outer + 40.0)), Hit::None);
+    assert_eq!(hit_test(&l, l.outer + 40.0, 3.0), Hit::None);
 }
 
 #[test]

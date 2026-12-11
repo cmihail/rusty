@@ -40,8 +40,8 @@ fn app(id: &str, name: &str, icon: &str, exec: &str) -> DesktopApp {
 #[test]
 fn plus_slot_is_added_below_the_maximum() {
     assert_eq!(open_menu(3).layout().slots.len(), 4);
-    assert_eq!(open_menu(7).layout().slots.len(), 8);
-    assert_eq!(open_menu(8).layout().slots.len(), 8);
+    assert_eq!(open_menu(9).layout().slots.len(), 10);
+    assert_eq!(open_menu(10).layout().slots.len(), 10);
     assert_eq!(open_menu(0).layout().slots.len(), 1);
 }
 
@@ -66,6 +66,20 @@ fn action_without_command_closes_without_running() {
     m.tick(1000.0);
     m.click(m.slot_pos(0), 1000.0);
     let e = m.release(m.slot_pos(0), 1050.0);
+    assert!(e.run.is_none());
+    assert!(m.closing());
+}
+
+#[test]
+fn hovering_just_past_the_ring_highlights_nothing_and_a_click_closes() {
+    let mut m = open_menu(3);
+    let p = m.slot_pos(1);
+    let (dx, dy) = (p.x - m.center().x, p.y - m.center().y);
+    let k = (m.layout().outer + 30.0) / dx.hypot(dy);
+    let past = Point::new(m.center().x + dx * k, m.center().y + dy * k);
+    m.pointer_move(p);
+    assert!(m.pointer_move(past));
+    let e = m.click(past, 1000.0);
     assert!(e.run.is_none());
     assert!(m.closing());
 }
@@ -149,7 +163,7 @@ fn settings_panel_changes_button_and_window() {
         1100.0,
     );
     assert!(e.save);
-    assert_eq!(m.trigger_button, 274);
+    assert_eq!(m.trigger_buttons, [273, 275]);
     let e = m.click(
         Point::new(
             px + 18.0 + 3.0 * 60.0 + 10.0,
@@ -158,7 +172,7 @@ fn settings_panel_changes_button_and_window() {
         1200.0,
     );
     assert!(e.save);
-    assert_eq!(m.double_click_ms, 350);
+    assert_eq!(m.chord_ms, 160);
 }
 
 #[test]

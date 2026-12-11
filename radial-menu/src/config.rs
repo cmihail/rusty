@@ -17,10 +17,10 @@ pub struct Action {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
-    /// Mouse button whose double click opens the menu (evdev code, 273 is right).
-    pub trigger_button: u32,
-    /// Longest gap between the two clicks.
-    pub double_click_ms: u32,
+    /// Mouse buttons pressed together to open the menu (evdev codes, 273 right, 274 middle).
+    pub trigger_buttons: [u32; 2],
+    /// Longest gap between the two presses.
+    pub chord_ms: u32,
     /// "#RRGGBB", or empty for the GTK theme's selection color.
     pub accent: String,
     pub font: String,
@@ -34,8 +34,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            trigger_button: 273,
-            double_click_ms: 250,
+            trigger_buttons: [273, 274],
+            chord_ms: 80,
             accent: String::new(),
             font: "Sans".into(),
             icon_theme: String::new(),

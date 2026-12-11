@@ -1,11 +1,12 @@
 # rusty-radial-menu
 
-A ring of shortcuts (apps, system actions, commands) that opens around the cursor on a double click,
+A ring of shortcuts (apps, system actions, commands) that opens around the cursor when right and middle
+click are pressed together,
 written in Rust with GTK4 and gtk4-layer-shell. Entries are added and removed from the menu itself.
 
-The double click is detected by the `radial-menu` Hyprland plugin in
-[hyprland-plugins](../../hyprland-plugins/radial-menu), which holds single clicks back until it knows no
-second click follows. This daemon only draws the menu, so the plugin stays small and a crash here never
+The chord is detected by the `radial-menu` Hyprland plugin in
+[hyprland-plugins](../../hyprland-plugins/radial-menu), which holds the first press back until it knows
+whether the other button follows. This daemon only draws the menu, so the plugin stays small and a crash here never
 takes Hyprland down.
 
 ## How it works
@@ -13,17 +14,18 @@ takes Hyprland down.
 1. The daemon listens on `$XDG_RUNTIME_DIR/rusty-radial-menu.sock` for `open <monitor> <x> <y>`.
 2. It shows a full-screen overlay surface on that monitor, dims it, and draws the ring around the point.
 3. On start, and whenever the trigger settings change, it runs
-   `hyprctl eval 'hl.plugin.radial_menu.set_trigger(<button>, <ms>)'`. The plugin sends `hello` when it
+   `hyprctl eval 'hl.plugin.radial_menu.set_trigger(<button_a>, <button_b>, <ms>)'`. The plugin sends `hello` when it
    loads, and the daemon answers the same way.
 
 ## Using the menu
 
-- **Entries**: click one (or anywhere in its direction) to run it, or drag it around the ring to
-  move it. Up to 8 entries form one ring with labels.
-- **Center button**: opens edit mode with a settings panel (trigger button, double-click window).
+- **Entries**: click one (or anywhere on the ring in its direction) to run it. Hovering
+  outside the ring highlights nothing, and a click there closes the menu, or drag it around the ring to
+  move it. Up to 10 entries form one ring with labels.
+- **Center button**: opens edit mode with a settings panel (trigger buttons, chord window).
   Click an entry to remove it, or drag it around the ring to move it. Click the center again when
   done.
-- **+**: shown while there are fewer than 8 entries. It offers:
+- **+**: shown while there are fewer than 10 entries. It offers:
   - App: a grid of installed apps from their .desktop files, with their icons. Type to filter, Enter
     adds the first match, the wheel scrolls.
   - System action: lock, suspend, log out, screenshot, color picker, mute, overview, restart, power off.
@@ -39,8 +41,8 @@ takes Hyprland down.
 `~/.config/rusty/radial-menu.toml`. The menu rewrites it when it changes, so comments are not kept.
 
 ```toml
-trigger_button = 273          # evdev code: 273 right, 274 middle, 275 back, 276 forward
-double_click_ms = 250
+trigger_buttons = [273, 274]  # evdev codes: 273 right, 274 middle, 275 back, 276 forward
+chord_ms = 80                 # longest gap between the two presses
 accent = ""                   # empty: the GTK theme's selection color, as the bar uses; or "#RRGGBB"
 font = "Ubuntu"
 icon_theme = ""               # empty: the GTK setting
