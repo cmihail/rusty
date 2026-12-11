@@ -27,3 +27,23 @@ fn every_preset_icon_is_builtin() {
 fn accent_defaults_to_the_theme() {
     assert_eq!(Config::default().accent, "");
 }
+
+#[test]
+fn launcher_preset_runs_the_dock_launcher() {
+    let preset = rusty_radial_menu::presets::launcher_preset();
+    assert_eq!(
+        preset.action.exec,
+        "\"$HOME/.local/bin/rusty-universal-search-wrapped\""
+    );
+    assert_eq!(preset.requires, "~/.local/bin/rusty-universal-search-wrapped");
+    assert!(builtin_icon(&preset.action.icon).is_some());
+    assert!(system_presets().iter().all(|p| p.action.label != "Launcher"));
+}
+
+#[test]
+fn installed_resolves_home_relative_paths() {
+    assert!(rusty_radial_menu::presets::installed("sh"));
+    assert!(!rusty_radial_menu::presets::installed(
+        "~/.no-such-radial-menu-launcher"
+    ));
+}

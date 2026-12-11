@@ -66,7 +66,7 @@ pub fn builtin_svg(path: &str, rgb_hex: &str) -> String {
 
 pub struct Preset {
     pub action: Action,
-    /// Program that must be on PATH.
+    /// Program that must be on PATH, or a path under HOME when it starts with "~/".
     pub requires: &'static str,
 }
 
@@ -79,6 +79,16 @@ fn preset(label: &str, icon: &str, exec: &str, requires: &'static str) -> Preset
         },
         requires,
     }
+}
+
+/// Universal search, the same program the dock's launcher button starts.
+pub fn launcher_preset() -> Preset {
+    preset(
+        "Launcher",
+        "search",
+        "\"$HOME/.local/bin/rusty-universal-search-wrapped\"",
+        "~/.local/bin/rusty-universal-search-wrapped",
+    )
 }
 
 pub fn system_presets() -> Vec<Preset> {
@@ -119,6 +129,14 @@ pub fn system_presets() -> Vec<Preset> {
         preset("Restart", "restart", "systemctl reboot", "systemctl"),
         preset("Power off", "power", "systemctl poweroff", "systemctl"),
     ]
+}
+
+pub fn installed(requires: &str) -> bool {
+    match requires.strip_prefix("~/") {
+        Some(rel) => std::env::var_os("HOME")
+            .is_some_and(|home| std::path::Path::new(&home).join(rel).exists()),
+        None => on_path(requires),
+    }
 }
 
 pub fn on_path(program: &str) -> bool {

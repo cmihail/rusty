@@ -267,3 +267,25 @@ fn a_small_drift_outside_edit_mode_still_runs_the_entry() {
     assert_eq!(e.run.as_deref(), Some("cmd1"));
     assert_eq!(labels(&m), ["A0", "A1", "A2"]);
 }
+
+#[test]
+fn launcher_is_the_fourth_add_choice_when_installed() {
+    let home = std::env::temp_dir().join(format!("radial-menu-home-{}", std::process::id()));
+    let bin = home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("rusty-universal-search-wrapped"), "").unwrap();
+    // No other test in this binary reads HOME.
+    std::env::set_var("HOME", &home);
+
+    let mut m = open_menu(1);
+    m.click(m.slot_pos(1), 1000.0);
+    m.tick(2000.0);
+    let e = m.click(m.slot_pos(3), 2000.0);
+    std::fs::remove_dir_all(&home).unwrap();
+
+    assert!(e.save);
+    assert_eq!(m.mode(), Mode::Main);
+    assert_eq!(m.actions.len(), 2);
+    assert_eq!(m.actions[1].label, "Launcher");
+    assert_eq!(m.actions[1].icon, "search");
+}

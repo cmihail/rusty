@@ -30,6 +30,8 @@ takes Hyprland down.
     Only actions whose program is installed and that are not in the menu yet are offered.
   - Command: adds an empty entry and opens the config file in your editor on its `exec` line. The menu
     reloads the file the next time it opens.
+  - Launcher: adds universal search (`~/.local/bin/rusty-universal-search-wrapped`), the same
+    launcher as the dock. Shown when it is installed and not in the menu yet.
 - **Esc** steps back one level, then closes. Clicking outside or pressing another button closes.
 
 ## Configuration

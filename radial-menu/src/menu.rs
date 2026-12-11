@@ -11,7 +11,7 @@ use crate::layout::{
     clamp_center, compute_layout, hit_test, unwrap_angle, Hit, Layout, Point, Rect, HUB_RADIUS,
     MAX_ACTIONS,
 };
-use crate::presets::{builtin_icon, on_path, system_presets, Preset};
+use crate::presets::{builtin_icon, installed, launcher_preset, system_presets, Preset};
 
 const OPEN_MS: f64 = 260.0;
 const STAGGER_MS: f64 = 14.0;
@@ -348,19 +348,32 @@ impl Menu {
         system_presets()
             .into_iter()
             .filter(|p| {
-                !self.actions.iter().any(|a| a.exec == p.action.exec) && on_path(p.requires)
+                !self.actions.iter().any(|a| a.exec == p.action.exec) && installed(p.requires)
             })
             .collect()
+    }
+
+    /// Kept last in the add ring so hiding it never moves the other choices.
+    fn available_launcher(&self) -> Option<Action> {
+        let p = launcher_preset();
+        (!self.actions.iter().any(|a| a.exec == p.action.exec) && installed(p.requires))
+            .then_some(p.action)
     }
 
     fn slot_items(&self) -> Vec<SlotItem> {
         match self.mode {
             Mode::Main | Mode::Settings => self.action_items(),
-            Mode::Add => vec![
-                SlotItem::new("App", "pick an installed app", "apps"),
-                SlotItem::new("System action", "lock, suspend, screenshot", "power"),
-                SlotItem::new("Command", "opens the actions file in your editor", "code"),
-            ],
+            Mode::Add => {
+                let mut items = vec![
+                    SlotItem::new("App", "pick an installed app", "apps"),
+                    SlotItem::new("System action", "lock, suspend, screenshot", "power"),
+                    SlotItem::new("Command", "opens the actions file in your editor", "code"),
+                ];
+                if let Some(a) = self.available_launcher() {
+                    items.push(SlotItem::new(&a.label, "universal search", &a.icon));
+                }
+                items
+            }
             Mode::System => self
                 .available_presets()
                 .iter()
@@ -766,7 +779,7 @@ impl Menu {
                 self.switch_mode(Mode::Apps, now_ms);
             }
             1 => self.switch_mode(Mode::System, now_ms),
-            _ => {
+            2 => {
                 self.actions.push(Action {
                     label: "New command".into(),
                     icon: "code".into(),
@@ -778,6 +791,11 @@ impl Menu {
                     edit_command: true,
                     ..Default::default()
                 };
+            }
+            _ => {
+                if let Some(a) = self.available_launcher() {
+                    return self.add_action(a, now_ms);
+                }
             }
         }
         Effect::default()
