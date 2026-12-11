@@ -32,7 +32,7 @@ const SHOW_GRACE: Duration = Duration::from_millis(1500);
 const ICON_SIZE: i32 = 32;
 const FALLBACK_ICON: &str = "application-x-executable";
 const LAUNCHER: &str = ".local/bin/rusty-universal-search-wrapped";
-const LAUNCHER_ICONS: &[&str] = &["view-app-grid-symbolic", "system-search-symbolic"];
+const LAUNCHER_ICON: &str = "dock-launcher-symbolic";
 const RESIZE_EVENTS: &[&str] = &["openwindow", "closewindow", "movewindowv2"];
 const LAYOUT_EVENTS: &[&str] = &["workspacev2", "moveworkspacev2", "configreloaded"];
 pub const SCROLLING_LAYOUT: &str = "scrolling";
@@ -1001,19 +1001,8 @@ fn place_status(state: &DockState) {
     resize_handle(state);
 }
 
-/// The first launcher icon the theme has, or the generic executable icon.
-pub fn launcher_icon(has_icon: impl Fn(&str) -> bool) -> &'static str {
-    LAUNCHER_ICONS
-        .iter()
-        .copied()
-        .find(|name| has_icon(name))
-        .unwrap_or(FALLBACK_ICON)
-}
-
 fn launcher_button(state: &Rc<DockState>) -> Button {
-    let theme = Display::default().map(|display| IconTheme::for_display(&display));
-    let icon = launcher_icon(|name| theme.as_ref().is_some_and(|theme| theme.has_icon(name)));
-    let image = Image::from_icon_name(icon);
+    let image = Image::from_icon_name(LAUNCHER_ICON);
     image.set_pixel_size(ICON_SIZE);
 
     let button = Button::new();

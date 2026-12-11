@@ -4,7 +4,7 @@ use rusty_de::service::desktop_entry::{self, DesktopEntry};
 use rusty_de::service::hyprland::{Client, Workspace};
 use rusty_de::window::dock::{dock_entries, in_dock_area, is_notified, notifications_of};
 use rusty_de::window::dock::{dock_orientation, handle_matrix, layer_namespace, popover_side};
-use rusty_de::window::dock::{handle_color, handle_curve, launcher_icon, track_urgent};
+use rusty_de::window::dock::{handle_color, handle_curve, track_urgent};
 use rusty_de::window::dock::{layout_icon, toggled_layout};
 use rusty_de::window::dock::{main_connector, monitor_key};
 use rusty_de::window::dock::{pin_entries, PinnedSlot};
@@ -54,16 +54,6 @@ fn test_handle_color_alerts_for_any_notification_or_urgent_window() {
 fn test_handle_color_prefers_offline_over_alerts() {
     assert_eq!(handle_color(false, 0, 0), "error_color");
     assert_eq!(handle_color(false, 3, 2), "error_color");
-}
-
-#[test]
-fn test_launcher_icon_prefers_app_grid_then_search() {
-    assert_eq!(launcher_icon(|_| true), "view-app-grid-symbolic");
-    assert_eq!(
-        launcher_icon(|name| name == "system-search-symbolic"),
-        "system-search-symbolic"
-    );
-    assert_eq!(launcher_icon(|_| false), "application-x-executable");
 }
 
 const MONITOR: (i32, i32, i32, i32) = (0, 0, 1920, 1200);
