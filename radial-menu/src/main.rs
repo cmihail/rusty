@@ -12,14 +12,16 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use rusty_radial_menu::config::{self, Config};
 use rusty_radial_menu::hyprland;
 use rusty_radial_menu::ipc::{self, Message};
+use rusty_radial_menu::launch;
 use rusty_radial_menu::layout::{Point, Rect, MAX_SLOTS};
 use rusty_radial_menu::menu::{Color, Effect, Key, Menu, Style};
 use rusty_radial_menu::notifications::opens_notifications;
+use rusty_radial_menu::search_path;
 use rusty_radial_menu::windows;
 
 const APP_ID: &str = "io.github.cmihail.RustyRadialMenu";
@@ -69,6 +71,17 @@ fn reap(mut child: std::process::Child) {
     });
 }
 
+/// Waits for a command on a thread, as `reap` does, and notifies the user if it failed.
+fn watch(mut child: std::process::Child, cmd: String) {
+    let started = Instant::now();
+    std::thread::spawn(move || {
+        let Ok(status) = child.wait() else { return };
+        if let Some(text) = launch::failure_message(&cmd, status.code(), started.elapsed()) {
+            notify(&text);
+        }
+    });
+}
+
 /// Runs cmd through sh in its own process group, so it outlives the daemon.
 fn spawn_shell(cmd: &str) {
     match hyprland::target_live(&mut Command::new("sh"))
@@ -80,7 +93,7 @@ fn spawn_shell(cmd: &str) {
         .process_group(0)
         .spawn()
     {
-        Ok(child) => reap(child),
+        Ok(child) => watch(child, cmd.to_string()),
         Err(e) => notify(&format!("could not start {cmd}: {e}")),
     }
 }
@@ -605,7 +618,19 @@ fn activate(app: &gtk4::Application) {
     std::mem::forget(app.hold());
 }
 
+fn extend_path() {
+    let Some(argv0) = std::env::args_os().next() else {
+        return;
+    };
+    let current = std::env::var_os("PATH");
+    if let Some(path) = search_path::with_own_dir(current.as_deref(), argv0.as_ref()) {
+        std::env::set_var("PATH", path);
+    }
+}
+
 fn main() -> glib::ExitCode {
+    // Before GTK starts any thread, since changing the environment is not thread-safe.
+    extend_path();
     let app = gtk4::Application::builder().application_id(APP_ID).build();
     app.connect_activate(activate);
     app.run_with_args::<&str>(&[])
