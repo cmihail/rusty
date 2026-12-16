@@ -3,6 +3,8 @@
 use rusty_radial_menu::config::Action;
 use rusty_radial_menu::layout::{Point, Rect};
 use rusty_radial_menu::menu::{Color, Menu, Style};
+use rusty_radial_menu::presets::status_presets;
+use rusty_radial_menu::status::from_reply;
 
 fn shot(m: &mut Menu, now: f64, path: &str) {
     m.tick(now);
@@ -28,6 +30,7 @@ fn main() {
         label: l.into(),
         icon: i.into(),
         exec: e.into(),
+        ..Default::default()
     };
     let actions = vec![
         a("Terminal", "Alacritty", "alacritty"),
@@ -58,4 +61,55 @@ fn main() {
     shot(&mut m, 3600.0, &format!("{dir}/add.png"));
     m.click(m.slot_pos(0), 3700.0);
     shot(&mut m, 4700.0, &format!("{dir}/apps.png"));
+
+    let others = std::mem::take(&mut m.actions);
+    m.actions = status_presets().into_iter().map(|p| p.action).collect();
+    m.actions.extend(others);
+    m.statuses = from_reply(
+        [
+            (
+                "notifications",
+                "preferences-system-notifications-symbolic",
+                0.3,
+                "warning",
+                "3 notifications",
+            ),
+            (
+                "speaker",
+                "audio-volume-medium-symbolic",
+                0.3,
+                "normal",
+                "45%",
+            ),
+            (
+                "microphone",
+                "microphone-sensitivity-muted-symbolic",
+                0.8,
+                "critical",
+                "Muted (80%)",
+            ),
+            (
+                "bluetooth",
+                "bluetooth-active-symbolic",
+                1.0,
+                "normal",
+                "On, 1 connected, 3 paired",
+            ),
+            (
+                "network",
+                "network-wireless-signal-good-symbolic",
+                0.7,
+                "normal",
+                "Wi-Fi Home",
+            ),
+            ("battery", "battery-level-50-symbolic", 0.5, "active", "50%"),
+        ]
+        .map(|(id, icon, p, level, text)| (id.into(), icon.into(), p, level.into(), text.into()))
+        .into(),
+    );
+    m.notification_count = 3;
+    m.open(Point::new(450.0, 300.0), mon, 5000.0);
+    m.tick(6000.0);
+    m.pointer_move(m.slot_pos(1));
+    shot(&mut m, 6300.0, &format!("{dir}/status.png"));
 }

@@ -42,6 +42,7 @@ const BUILTIN_ICONS: &[(&str, &str)] = &[
         "sliders",
         "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6",
     ),
+    ("gauge", "M5.6 18.4a9 9 0 1 1 12.8 0M12 13l4-4"),
     ("back", "M19 12H5M12 19l-7-7 7-7"),
     ("check", "M20 6L9 17l-5-5"),
     ("apps", "M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"),
@@ -80,6 +81,7 @@ fn preset(label: &str, icon: &str, exec: &str, requires: &'static str) -> Preset
             label: label.into(),
             icon: icon.into(),
             exec: exec.into(),
+            status: String::new(),
         },
         requires,
     }
@@ -117,12 +119,6 @@ pub fn system_presets() -> Vec<Preset> {
             "hyprctl dispatch 'hl.dsp.window.close()'",
             "hyprctl",
         ),
-        preset(
-            "Notifications",
-            "preferences-system-notifications-symbolic",
-            "rusty-de --toggle-notifications",
-            "rusty-de",
-        ),
         preset("Color picker", "pipette", "hyprpicker -a", "hyprpicker"),
         preset(
             "Mute",
@@ -139,6 +135,56 @@ pub fn system_presets() -> Vec<Preset> {
         preset("Restart", "restart", "systemctl reboot", "systemctl"),
         preset("Power off", "power", "systemctl poweroff", "systemctl"),
     ]
+}
+
+/// Live icons drawn from rusty-de's state. Their icons show until rusty-de answers.
+pub fn status_presets() -> Vec<Preset> {
+    const CONTROL_CENTER: &str = "rusty-de --toggle-control-center";
+    [
+        (
+            "notifications",
+            "Notifications",
+            "preferences-system-notifications-symbolic",
+            "rusty-de --toggle-notifications",
+        ),
+        (
+            "speaker",
+            "Sound",
+            "audio-volume-high-symbolic",
+            "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+        ),
+        (
+            "microphone",
+            "Microphone",
+            "microphone-sensitivity-high-symbolic",
+            "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
+        ),
+        (
+            "bluetooth",
+            "Bluetooth",
+            "bluetooth-active-symbolic",
+            CONTROL_CENTER,
+        ),
+        (
+            "network",
+            "Network",
+            "network-transmit-receive-symbolic",
+            CONTROL_CENTER,
+        ),
+        (
+            "battery",
+            "Battery",
+            "battery-level-100-symbolic",
+            CONTROL_CENTER,
+        ),
+    ]
+    .into_iter()
+    .map(|(status, label, icon, exec)| {
+        let mut p = preset(label, icon, exec, "rusty-de");
+        p.action.status = status.into();
+        p
+    })
+    .collect()
 }
 
 pub fn installed(requires: &str) -> bool {

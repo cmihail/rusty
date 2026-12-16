@@ -1,5 +1,5 @@
 use rusty_radial_menu::config::Config;
-use rusty_radial_menu::presets::{builtin_icon, system_presets};
+use rusty_radial_menu::presets::{builtin_icon, status_presets, system_presets};
 
 #[test]
 fn close_window_preset_uses_its_builtin_icon() {
@@ -59,7 +59,7 @@ fn installed_resolves_home_relative_paths() {
 
 #[test]
 fn notifications_preset_toggles_the_rusty_de_panel() {
-    let preset = system_presets()
+    let preset = status_presets()
         .into_iter()
         .find(|p| p.action.label == "Notifications")
         .expect("Notifications preset");

@@ -9,4 +9,5 @@ pub mod menu;
 pub mod notifications;
 pub mod presets;
 pub mod search_path;
+pub mod status;
 pub mod windows;

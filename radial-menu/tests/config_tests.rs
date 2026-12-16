@@ -21,6 +21,7 @@ fn round_trips_actions_and_settings() {
         label: "Say \"hi\"".into(),
         icon: "terminal".into(),
         exec: "echo 'a' \\ b\nc".into(),
+        ..Default::default()
     });
     let text = serialize(&c).unwrap();
     assert!(text.starts_with("# Radial menu"));

@@ -1,4 +1,5 @@
-use rusty_de::window::bar::{bar_alert, notifications_progress, BarAlert};
+use rusty_de::window::bar::{bar_alert, BarAlert};
+use rusty_de::window::status::notifications_progress;
 
 #[test]
 fn test_seconds_to_pretty_time() {

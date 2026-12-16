@@ -2,6 +2,7 @@ use rusty_radial_menu::apps::DesktopApp;
 use rusty_radial_menu::config::Action;
 use rusty_radial_menu::layout::{Point, Rect};
 use rusty_radial_menu::menu::{Key, Menu, Mode, Style};
+use rusty_radial_menu::status::{Level, Status};
 
 const MON: Rect = Rect {
     x: 0.0,
@@ -15,6 +16,7 @@ fn action(label: &str, icon: &str, exec: &str) -> Action {
         label: label.into(),
         icon: icon.into(),
         exec: exec.into(),
+        ..Default::default()
     }
 }
 
@@ -261,7 +263,10 @@ fn dragging_moves_an_entry_between_the_rings() {
     m.pointer_move(m.slot_pos(7));
     let e = m.release(m.slot_pos(7), 1150.0);
     assert!(e.save);
-    assert_eq!(labels(&m), ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A0", "A8"]);
+    assert_eq!(
+        labels(&m),
+        ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A0", "A8"]
+    );
 }
 
 #[test]
@@ -342,7 +347,7 @@ fn a_small_drift_outside_edit_mode_still_runs_the_entry() {
 }
 
 #[test]
-fn launcher_is_the_fourth_add_choice_when_installed() {
+fn launcher_is_the_last_add_choice_when_installed() {
     let home = std::env::temp_dir().join(format!("radial-menu-home-{}", std::process::id()));
     let bin = home.join(".local/bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -353,7 +358,7 @@ fn launcher_is_the_fourth_add_choice_when_installed() {
     let mut m = open_menu(1);
     m.click(m.slot_pos(1), 1000.0);
     m.tick(2000.0);
-    let e = m.click(m.slot_pos(3), 2000.0);
+    let e = m.click(m.slot_pos(4), 2000.0);
     std::fs::remove_dir_all(&home).unwrap();
 
     assert!(e.save);
@@ -382,4 +387,50 @@ fn count_badge_is_drawn_only_on_the_notifications_entry() {
     let exec = "rusty-de --toggle-notifications";
     assert!(render_with_count(exec, 0) != render_with_count(exec, 3));
     assert!(render_with_count("cmd", 0) == render_with_count("cmd", 3));
+}
+
+fn render_speaker(status: Option<(f64, Level)>) -> Vec<u8> {
+    let mut m = Menu::new(Style::default());
+    m.actions = vec![Action {
+        status: "speaker".into(),
+        ..action("Sound", "terminal", "cmd")
+    }];
+    if let Some((progress, level)) = status {
+        m.statuses.insert(
+            "speaker".into(),
+            Status {
+                icon: "terminal".into(),
+                progress,
+                level,
+                text: "45%".into(),
+            },
+        );
+    }
+    m.open(Point::new(960.0, 540.0), MON, 0.0);
+    m.tick(1000.0);
+    let mut surf = cairo::ImageSurface::create(cairo::Format::ARgb32, 1920, 1080).unwrap();
+    let cr = cairo::Context::new(&surf).unwrap();
+    m.draw(&cr, 1.0);
+    drop(cr);
+    let pixels = surf.data().unwrap().to_vec();
+    pixels
+}
+
+#[test]
+fn status_ring_follows_the_progress_and_level() {
+    let quiet = render_speaker(Some((0.2, Level::Normal)));
+    assert!(quiet != render_speaker(None));
+    assert!(quiet != render_speaker(Some((0.8, Level::Normal))));
+    assert!(quiet != render_speaker(Some((0.2, Level::Critical))));
+}
+
+#[test]
+fn status_icon_choice_opens_its_own_ring() {
+    let mut m = open_menu(1);
+    m.click(m.slot_pos(1), 1000.0);
+    m.tick(2000.0);
+    m.click(m.slot_pos(3), 2000.0);
+    assert_eq!(m.mode(), Mode::Status);
+    m.key(Key::Escape, 2100.0);
+    assert_eq!(m.mode(), Mode::Add);
 }

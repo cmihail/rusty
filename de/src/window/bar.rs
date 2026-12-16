@@ -18,19 +18,17 @@ use crate::service::notifications::Notifications;
 use crate::widget::circular_progress::CircularProgress;
 use crate::widget::control_center::ControlCenter;
 use crate::window::dock::{connect_position_changes, monitor_dock_position, popover_side, Dock};
+use crate::window::status::{self, Status, NOTIFICATIONS_ICON};
 use crate::window::status_tooltip;
 
 const CIRCULAR_SIZE: i32 = 17;
 const CIRCULAR_IMAGE_SIZE: i32 = 11;
 const DOCK_STATUS_SPACING: i32 = 2;
-// The ring fills one step per notification, full from this count on.
-const NOTIFICATIONS_FULL: usize = 10;
 
 // Even, so the 12px icon centers on whole pixels inside its ring.
 const BAR_STATUS_SIZE: i32 = 20;
 
 const BAR_ALERT_ICON_SIZE: i32 = 12;
-const NOTIFICATIONS_ICON: &str = "preferences-system-notifications-symbolic";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarAlert {
@@ -47,11 +45,6 @@ pub fn bar_alert(online: bool, notifications: usize) -> Option<BarAlert> {
     } else {
         None
     }
-}
-
-/// How full the dock's notification ring is for `count` notifications.
-pub fn notifications_progress(count: usize) -> f64 {
-    count.min(NOTIFICATIONS_FULL) as f64 / NOTIFICATIONS_FULL as f64
 }
 
 type ProgressCalculator = Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>;
@@ -491,7 +484,7 @@ impl Bar {
             }
 
             let state = network.state();
-            Self::update_network_css_classes(&image, state);
+            status::network_level(state).apply_css_class(&image);
 
             let icon = network.icon_name();
             image.set_icon_name(Some(&icon));
@@ -513,20 +506,6 @@ impl Bar {
         *calculate_progress_ref.borrow_mut() = Some(std::boxed::Box::new(closure));
     }
 
-    fn update_network_css_classes(image: &Image, state: crate::service::network::NetworkState) {
-        use crate::service::network::NetworkState;
-
-        image.remove_css_class("Warning");
-        image.remove_css_class("Critical");
-
-        if matches!(
-            state,
-            NetworkState::ConnectedSite | NetworkState::Connecting | NetworkState::Disconnecting
-        ) {
-            image.add_css_class("Warning");
-        }
-    }
-
     #[allow(clippy::type_complexity)]
     fn calculate_network_progress(
         state: crate::service::network::NetworkState,
@@ -540,13 +519,11 @@ impl Bar {
 
         match state {
             NetworkState::ConnectedGlobal => {
-                let progress_value = match network.primary() {
-                    crate::service::network::NetworkType::Wifi => {
-                        network.wifi().strength() as f64 / 100.0
-                    }
-                    _ => 1.0,
-                };
-                progress.set(progress_value);
+                progress.set(status::network_progress(
+                    state,
+                    network.primary(),
+                    network.wifi().strength(),
+                ));
             }
             NetworkState::ConnectedSite | NetworkState::Connecting => {
                 Self::animate_network_progress_upward(
@@ -708,41 +685,11 @@ impl Bar {
         });
     }
 
-    fn update_bluetooth_widget(bluetooth: &Bluetooth, image: &Image, circular: &CircularProgress) {
-        let enabled = bluetooth.enabled();
-        let has_missing = bluetooth.has_missing_expected_devices();
-        let lowest_battery = bluetooth.lowest_connected_expected_battery();
-
-        // Update icon
-        let icon = bluetooth.icon_name();
-        image.set_icon_name(Some(&icon));
-
-        // Set CSS classes with priority: Critical > Warning > Active > Normal
-        image.remove_css_class("Warning");
-        image.remove_css_class("Critical");
-        image.remove_css_class("Active");
-
-        if !enabled {
-            image.add_css_class("Critical");
-        } else if let Some(battery) = lowest_battery {
-            // Apply battery level colors (same thresholds as switch_list)
-            if battery < 20 {
-                image.add_css_class("Critical");
-            } else if battery < 40 {
-                image.add_css_class("Warning");
-            } else if battery < 60 {
-                image.add_css_class("Active");
-            }
-        } else if has_missing {
-            image.add_css_class("Warning");
-        }
-
-        // Update progress: connected / expected devices (100% if no expected devices)
-        circular.set_percentage(bluetooth.expected_devices_percentage());
-
-        // Update color
-        let color = Self::color_with_alpha(image);
-        circular.set_color(color);
+    fn apply_status(status: &Status, image: &Image, circular: &CircularProgress) {
+        image.set_icon_name(Some(&status.icon));
+        status.level.apply_css_class(image);
+        circular.set_percentage(status.progress);
+        circular.set_color(Self::color_with_alpha(image));
     }
 
     fn create_bluetooth_state(size: i32) -> Overlay {
@@ -762,7 +709,7 @@ impl Bar {
             let bluetooth = bluetooth.clone();
             let circular = circular.clone();
             let image = image.clone();
-            move || Self::update_bluetooth_widget(&bluetooth, &image, &circular)
+            move || Self::apply_status(&status::bluetooth(&bluetooth), &image, &circular)
         };
 
         bluetooth.connect_notify_local(Some("enabled"), {
@@ -785,29 +732,6 @@ impl Bar {
         overlay
     }
 
-    fn update_microphone_widget(audio: &Audio, image: &Image, circular: &CircularProgress) {
-        let mic_volume = audio.mic_volume();
-        let mic_muted = audio.mic_muted();
-
-        // Update icon
-        let icon = audio.mic_icon_name();
-        image.set_icon_name(Some(&icon));
-
-        // Set CSS classes
-        image.remove_css_class("Warning");
-        image.remove_css_class("Critical");
-        if mic_muted {
-            image.add_css_class("Critical");
-        }
-
-        // Update progress
-        circular.set_percentage(mic_volume);
-
-        // Update color
-        let color = Self::color_with_alpha(image);
-        circular.set_color(color);
-    }
-
     fn create_microphone_state(size: i32) -> Overlay {
         let overlay = Overlay::new();
         overlay.set_halign(Align::Start);
@@ -825,7 +749,7 @@ impl Bar {
             let audio = audio.clone();
             let circular = circular.clone();
             let image = image.clone();
-            move || Self::update_microphone_widget(&audio, &image, &circular)
+            move || Self::apply_status(&status::microphone(&audio), &image, &circular)
         };
 
         for property in ["mic-volume", "mic-muted", "source-name"] {
@@ -836,31 +760,6 @@ impl Bar {
         update_microphone();
 
         overlay
-    }
-
-    fn update_speaker_widget(audio: &Audio, image: &Image, circular: &CircularProgress) {
-        let volume = audio.volume();
-        let muted = audio.muted();
-
-        // Update icon
-        let icon = audio.icon_name();
-        image.set_icon_name(Some(&icon));
-
-        // Set CSS classes
-        image.remove_css_class("Warning");
-        image.remove_css_class("Critical");
-        if muted {
-            image.add_css_class("Critical");
-        } else if volume > 1.0 {
-            image.add_css_class("Warning");
-        }
-
-        // Update progress (volume / 1.5 like in AGS)
-        circular.set_percentage(volume / 1.5);
-
-        // Update color
-        let color = Self::color_with_alpha(image);
-        circular.set_color(color);
     }
 
     fn create_speaker_state(size: i32) -> Overlay {
@@ -880,7 +779,7 @@ impl Bar {
             let audio = audio.clone();
             let circular = circular.clone();
             let image = image.clone();
-            move || Self::update_speaker_widget(&audio, &image, &circular)
+            move || Self::apply_status(&status::speaker(&audio), &image, &circular)
         };
 
         for property in ["volume", "muted", "sink-name"] {
@@ -913,39 +812,15 @@ impl Bar {
                     image,
                     #[strong]
                     circular,
-                    move |battery, _| Self::update_battery_widget(battery, &image, &circular)
+                    move |battery, _| {
+                        Self::apply_status(&status::battery(battery), &image, &circular)
+                    }
                 ),
             );
         }
-        Self::update_battery_widget(&battery, &image, &circular);
+        Self::apply_status(&status::battery(&battery), &image, &circular);
 
         overlay
-    }
-
-    fn update_battery_widget(battery: &Battery, image: &Image, circular: &CircularProgress) {
-        use crate::service::battery::BatteryState;
-
-        let percentage = battery.percentage();
-        let state = battery.state();
-        image.set_icon_name(Some(&battery.icon_name()));
-
-        image.remove_css_class("Warning");
-        image.remove_css_class("Critical");
-        image.remove_css_class("Active");
-        if state != BatteryState::Charging && state != BatteryState::FullyCharged {
-            if percentage >= 0.60 {
-                // Normal, no class
-            } else if percentage >= 0.40 {
-                image.add_css_class("Active");
-            } else if percentage >= 0.20 {
-                image.add_css_class("Warning");
-            } else {
-                image.add_css_class("Critical");
-            }
-        }
-
-        circular.set_percentage(percentage);
-        circular.set_color(Self::color_with_alpha(image));
     }
 
     fn create_notifications_state(size: i32) -> Overlay {
@@ -962,27 +837,14 @@ impl Bar {
         Self::connect_notification_count(clone!(
             #[weak]
             image,
-            move |count| Self::update_notifications_widget(count, &image, &circular)
+            move |count| {
+                let dont_disturb = Notifications::instance().dont_disturb();
+                let status = status::notifications(count, dont_disturb);
+                Self::apply_status(&status, &image, &circular);
+            }
         ));
 
         overlay
-    }
-
-    fn update_notifications_widget(count: usize, image: &Image, circular: &CircularProgress) {
-        let icon = if Notifications::instance().dont_disturb() {
-            "notifications-disabled-symbolic"
-        } else {
-            NOTIFICATIONS_ICON
-        };
-        image.set_icon_name(Some(icon));
-
-        image.remove_css_class("Warning");
-        if count > 0 {
-            image.add_css_class("Warning");
-        }
-
-        circular.set_percentage(notifications_progress(count));
-        circular.set_color(Self::color_with_alpha(image));
     }
 
     /// Shows the network icon in the bar's corner when offline, else the notifications icon.

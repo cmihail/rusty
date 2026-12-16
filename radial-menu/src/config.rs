@@ -12,6 +12,10 @@ pub struct Action {
     pub icon: String,
     #[serde(default)]
     pub exec: String,
+    /// The rusty-de status drawn in place of the icon: notifications, speaker, microphone,
+    /// bluetooth, network or battery. Empty for a plain icon.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,6 +58,8 @@ const HEADER: &str = "\
 # icon: an icon theme name (as in a .desktop file), an absolute path, or a built-in name:
 # lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power,
 # code, terminal, bell.
+# status: a live rusty-de icon with a level ring instead of icon: notifications, speaker,
+# microphone, bluetooth, network, battery.
 
 ";
 

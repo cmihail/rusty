@@ -22,6 +22,7 @@ use rusty_radial_menu::layout::{Point, Rect, MAX_SLOTS};
 use rusty_radial_menu::menu::{Color, Effect, Key, Menu, Style};
 use rusty_radial_menu::notifications::opens_notifications;
 use rusty_radial_menu::search_path;
+use rusty_radial_menu::status::{self, StatusEntry};
 use rusty_radial_menu::windows;
 
 const APP_ID: &str = "io.github.cmihail.RustyRadialMenu";
@@ -45,6 +46,8 @@ struct Daemon {
     /// Never shown. Its CSS color is the theme's selection color, as the bar uses.
     theme_probe: gtk4::Label,
     warning_probe: gtk4::Label,
+    critical_probe: gtk4::Label,
+    active_probe: gtk4::Label,
 }
 
 type Shared = Rc<RefCell<Daemon>>;
@@ -127,6 +130,15 @@ fn push_trigger(config: &Config) {
     }
 }
 
+fn probe_color(probe: &gtk4::Label) -> Color {
+    let c = probe.color();
+    Color::rgba(c.red().into(), c.green().into(), c.blue().into(), 1.0)
+}
+
+fn theme_probe(class: &str) -> gtk4::Label {
+    gtk4::Label::builder().css_classes([class]).build()
+}
+
 fn mtime(path: &PathBuf) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
@@ -166,17 +178,17 @@ impl Daemon {
     fn style(&self) -> Style {
         let defaults = Style::default();
         let accent = if self.config.accent.trim().is_empty() {
-            let c = self.theme_probe.color();
-            Color::rgba(c.red().into(), c.green().into(), c.blue().into(), 1.0)
+            probe_color(&self.theme_probe)
         } else {
             config::parse_color(&self.config.accent)
                 .map(|(r, g, b)| Color::rgba(r, g, b, 1.0))
                 .unwrap_or(defaults.accent)
         };
-        let w = self.warning_probe.color();
         Style {
             accent,
-            warning: Color::rgba(w.red().into(), w.green().into(), w.blue().into(), 1.0),
+            warning: probe_color(&self.warning_probe),
+            critical: probe_color(&self.critical_probe),
+            active: probe_color(&self.active_probe),
             font: self.config.font.clone(),
             icon_theme: self.config.icon_theme.clone(),
         }
@@ -505,6 +517,35 @@ fn fetch_notification_count(state: &Shared) {
     if !actions.iter().any(|a| opens_notifications(&a.exec)) {
         return;
     }
+    call_rusty_de::<(u32,)>(
+        state,
+        "com.cmihail.RustyDE.Notifications",
+        "Count",
+        |menu, reply| menu.notification_count = reply.map_or(0, |(count,)| count),
+    );
+}
+
+/// Asks rusty-de for its status icons. Read on every opening, so the "+" list can preview them.
+fn fetch_statuses(state: &Shared) {
+    call_rusty_de::<(Vec<StatusEntry>,)>(
+        state,
+        "com.cmihail.RustyDE.Status",
+        "Get",
+        |menu, reply| {
+            menu.statuses = reply
+                .map(|(entries,)| status::from_reply(entries))
+                .unwrap_or_default();
+        },
+    );
+}
+
+/// Calls rusty-de and redraws the menu after `apply`, which gets None when the call failed.
+fn call_rusty_de<T: glib::variant::FromVariant + 'static>(
+    state: &Shared,
+    interface: &str,
+    method: &str,
+    apply: impl FnOnce(&mut Menu, Option<T>) + 'static,
+) {
     let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
         return;
     };
@@ -512,21 +553,18 @@ fn fetch_notification_count(state: &Shared) {
     bus.call(
         Some("com.cmihail.RustyDE"),
         "/com/cmihail/RustyDE",
-        "com.cmihail.RustyDE.Notifications",
-        "Count",
+        interface,
+        method,
         None,
         None,
         gio::DBusCallFlags::NO_AUTO_START,
         1000,
         gio::Cancellable::NONE,
         move |reply| {
-            let count = reply
-                .ok()
-                .and_then(|v| v.get::<(u32,)>())
-                .map_or(0, |(c,)| c);
+            let reply = reply.ok().and_then(|v| v.get::<T>());
             let mut d = state.borrow_mut();
             if let Some(menu) = d.menu.as_mut() {
-                menu.notification_count = count;
+                apply(menu, reply);
             }
             if let Some(s) = &d.surface {
                 s.area.queue_draw();
@@ -540,6 +578,7 @@ fn handle(state: &Shared, msg: Message) {
         Message::Open { monitor, x, y } => {
             open_menu(state, &monitor, x, y);
             fetch_notification_count(state);
+            fetch_statuses(state);
         }
         Message::Hello => push_trigger(&state.borrow().config),
     }
@@ -580,7 +619,9 @@ fn activate(app: &gtk4::Application) {
     provider.load_from_string(
         "window.radial-menu { background: transparent; } \
          label.radial-menu-theme-probe { color: @theme_selected_bg_color; } \
-         label.radial-menu-warning-probe { color: @warning_color; }",
+         label.radial-menu-warning-probe { color: @warning_color; } \
+         label.radial-menu-critical-probe { color: @error_color; } \
+         label.radial-menu-active-probe { color: @success_color; }",
     );
     if let Some(display) = gdk::Display::default() {
         gtk4::style_context_add_provider_for_display(
@@ -599,12 +640,10 @@ fn activate(app: &gtk4::Application) {
         style_key: String::new(),
         surface: None,
         ticking: false,
-        theme_probe: gtk4::Label::builder()
-            .css_classes(["radial-menu-theme-probe"])
-            .build(),
-        warning_probe: gtk4::Label::builder()
-            .css_classes(["radial-menu-warning-probe"])
-            .build(),
+        theme_probe: theme_probe("radial-menu-theme-probe"),
+        warning_probe: theme_probe("radial-menu-warning-probe"),
+        critical_probe: theme_probe("radial-menu-critical-probe"),
+        active_probe: theme_probe("radial-menu-active-probe"),
     }));
     state.borrow_mut().reload_config();
     push_trigger(&state.borrow().config);

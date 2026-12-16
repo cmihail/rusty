@@ -6,5 +6,6 @@ pub mod launch_spinner;
 pub mod notification_popups;
 pub mod notifications_panel;
 pub mod on_screen_display;
+pub mod status;
 pub mod status_tooltip;
 pub mod workspace_indicator;

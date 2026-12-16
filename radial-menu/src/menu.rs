@@ -3,6 +3,7 @@
 
 use gtk4::cairo::{self, Context, RadialGradient};
 use gtk4::pango;
+use std::collections::HashMap;
 
 use crate::apps::{filter_apps, DesktopApp};
 use crate::config::Action;
@@ -12,7 +13,10 @@ use crate::layout::{
     HUB_RADIUS, ITEM_SIZE,
 };
 use crate::notifications::{badge_text, opens_notifications};
-use crate::presets::{builtin_icon, installed, launcher_preset, system_presets, Preset};
+use crate::presets::{
+    builtin_icon, installed, launcher_preset, status_presets, system_presets, Preset,
+};
+use crate::status::{status_id, Level, Status};
 
 const OPEN_MS: f64 = 260.0;
 const STAGGER_MS: f64 = 14.0;
@@ -23,6 +27,7 @@ const DIM_MS: f64 = 180.0;
 const DIM_ALPHA: f64 = 0.32;
 const HUB_SIZE: f64 = 56.0;
 const BUILTIN_ICON_SIZE: f64 = 18.0;
+const SLOT_BORDER_WIDTH: f64 = 1.5;
 const PANEL_W: f64 = 272.0;
 const APP_CELL_W: f64 = 84.0;
 const APP_CELL_H: f64 = 92.0;
@@ -60,13 +65,19 @@ impl Color {
 
 const TEXT: Color = Color::rgba(0.969, 0.969, 0.969, 1.0);
 const TEXT_DIM: Color = Color::rgba(0.66, 0.66, 0.66, 1.0);
+/// Theme glyphs are solid, so they need a darker shade than the outlined built-in icons to look
+/// equally bright.
+const STATUS_ICON: Color = Color::rgba(0.78, 0.78, 0.78, 1.0);
 const RED: Color = Color::rgba(0.78, 0.086, 0.169, 1.0);
 
 #[derive(Debug, Clone)]
 pub struct Style {
     pub accent: Color,
-    /// The notification badge's fill, the theme's warning color as rusty-de's dock uses.
+    /// The notification badge's fill and the warning level, the theme's warning color as rusty-de's
+    /// dock uses.
     pub warning: Color,
+    pub critical: Color,
+    pub active: Color,
     pub font: String,
     pub icon_theme: String,
 }
@@ -76,6 +87,8 @@ impl Default for Style {
         Self {
             accent: Color::rgba(0.914, 0.329, 0.125, 1.0),
             warning: Color::rgba(0.976, 0.608, 0.067, 1.0),
+            critical: Color::rgba(0.78, 0.086, 0.169, 1.0),
+            active: Color::rgba(0.149, 0.635, 0.412, 1.0),
             font: "Sans".into(),
             icon_theme: String::new(),
         }
@@ -88,6 +101,7 @@ pub enum Mode {
     Settings,
     Add,
     System,
+    Status,
     Apps,
 }
 
@@ -117,6 +131,7 @@ struct SlotItem {
     is_plus: bool,
     has_image: bool,
     badge: Option<String>,
+    status: Option<Status>,
 }
 
 impl SlotItem {
@@ -128,7 +143,19 @@ impl SlotItem {
             is_plus: false,
             has_image: false,
             badge: None,
+            status: None,
         }
+    }
+
+    /// Draws the live status in place of the icon.
+    fn with_status(mut self, status: Option<&Status>) -> Self {
+        if let Some(s) = status {
+            self.icon = s.icon.clone();
+            self.sub = s.text.clone();
+            self.has_image = true;
+            self.status = Some(s.clone());
+        }
+        self
     }
 }
 
@@ -230,6 +257,7 @@ fn app_action(app: &DesktopApp) -> Action {
             app.icon.clone()
         },
         exec: app.exec.clone(),
+        status: String::new(),
     }
 }
 
@@ -240,6 +268,8 @@ pub struct Menu {
     pub max_actions: usize,
     /// Shown as a badge on the entry that opens the notifications panel.
     pub notification_count: u32,
+    /// rusty-de's statuses by id. Empty when it is not running.
+    pub statuses: HashMap<String, Status>,
 
     style: Style,
     icons: IconCache,
@@ -286,6 +316,7 @@ impl Menu {
             chord_ms: 80,
             max_actions: 10,
             notification_count: 0,
+            statuses: HashMap::new(),
             style,
             icons,
             layout: Layout::default(),
@@ -366,6 +397,16 @@ impl Menu {
             .collect()
     }
 
+    fn available_statuses(&self) -> Vec<Preset> {
+        status_presets()
+            .into_iter()
+            .filter(|p| {
+                let id = status_id(&p.action);
+                !self.actions.iter().any(|a| status_id(a) == id) && installed(p.requires)
+            })
+            .collect()
+    }
+
     /// Kept last in the add ring so hiding it never moves the other choices.
     fn available_launcher(&self) -> Option<Action> {
         let p = launcher_preset();
@@ -381,6 +422,7 @@ impl Menu {
                     SlotItem::new("App", "pick an installed app", "apps"),
                     SlotItem::new("System action", "lock, suspend, screenshot", "power"),
                     SlotItem::new("Command", "opens the actions file in your editor", "code"),
+                    SlotItem::new("Status icon", "sound, microphone, battery", "gauge"),
                 ];
                 if let Some(a) = self.available_launcher() {
                     items.push(SlotItem::new(&a.label, "universal search", &a.icon));
@@ -398,6 +440,18 @@ impl Menu {
                     )
                 })
                 .collect(),
+            Mode::Status => self
+                .available_statuses()
+                .iter()
+                .map(|p| {
+                    let a = &p.action;
+                    SlotItem {
+                        has_image: true,
+                        ..SlotItem::new(&a.label, &shorten(&a.exec, 40), &a.icon)
+                    }
+                    .with_status(self.statuses.get(&a.status))
+                })
+                .collect(),
             Mode::Apps => Vec::new(),
         }
     }
@@ -406,19 +460,20 @@ impl Menu {
         let mut items: Vec<SlotItem> = self
             .actions
             .iter()
-            .map(|a| SlotItem {
-                label: a.label.clone(),
-                sub: if a.exec.is_empty() {
+            .map(|a| {
+                let sub = if a.exec.is_empty() {
                     "no command yet".into()
                 } else {
                     shorten(&a.exec, 40)
-                },
-                icon: a.icon.clone(),
-                is_plus: false,
-                has_image: builtin_icon(&a.icon).is_none(),
-                badge: opens_notifications(&a.exec)
-                    .then(|| badge_text(self.notification_count))
-                    .flatten(),
+                };
+                SlotItem {
+                    has_image: builtin_icon(&a.icon).is_none(),
+                    badge: opens_notifications(&a.exec)
+                        .then(|| badge_text(self.notification_count))
+                        .flatten(),
+                    ..SlotItem::new(&a.label, &sub, &a.icon)
+                }
+                .with_status(status_id(a).and_then(|id| self.statuses.get(id)))
             })
             .collect();
         if self.actions.len() < self.max_actions {
@@ -727,7 +782,7 @@ impl Menu {
         match self.mode {
             Mode::Main => self.mode = Mode::Settings,
             Mode::Settings => self.mode = Mode::Main,
-            Mode::System => self.switch_mode(Mode::Add, now_ms),
+            Mode::System | Mode::Status => self.switch_mode(Mode::Add, now_ms),
             _ => self.switch_mode(Mode::Main, now_ms),
         }
     }
@@ -754,6 +809,10 @@ impl Menu {
             }
             Mode::Add => self.click_add_choice(idx, now_ms),
             Mode::System => match self.available_presets().into_iter().nth(idx) {
+                Some(preset) => self.add_action(preset.action, now_ms),
+                None => Effect::default(),
+            },
+            Mode::Status => match self.available_statuses().into_iter().nth(idx) {
                 Some(preset) => self.add_action(preset.action, now_ms),
                 None => Effect::default(),
             },
@@ -807,6 +866,7 @@ impl Menu {
                     label: "New command".into(),
                     icon: "code".into(),
                     exec: String::new(),
+                    status: String::new(),
                 });
                 self.close(now_ms, None);
                 return Effect {
@@ -815,6 +875,7 @@ impl Menu {
                     ..Default::default()
                 };
             }
+            3 => self.switch_mode(Mode::Status, now_ms),
             _ => {
                 if let Some(a) = self.available_launcher() {
                     return self.add_action(a, now_ms);
@@ -831,7 +892,7 @@ impl Menu {
         }
         if key == Key::Escape {
             match self.mode {
-                Mode::Apps | Mode::System => self.switch_mode(Mode::Add, now_ms),
+                Mode::Apps | Mode::System | Mode::Status => self.switch_mode(Mode::Add, now_ms),
                 Mode::Add | Mode::Settings => self.switch_mode(Mode::Main, now_ms),
                 Mode::Main => self.close(now_ms, None),
             }
@@ -1310,13 +1371,25 @@ impl Menu {
         cr.push_group();
         self.draw_slot_disc(cr, it, x, y, r, h, dragged);
 
-        let icon_size = s * if it.has_image {
+        let icon_size = s * if it.has_image && it.status.is_none() {
             ITEM_SIZE * 0.66
         } else {
             BUILTIN_ICON_SIZE
         };
-        let stroke = if h > 0.5 { "ffffff" } else { "f0f0f0" };
-        self.draw_icon(cr, &it.icon, x, y, icon_size, scale, stroke);
+        let stroke = match &it.status {
+            Some(status) => {
+                let color = self.level_color(status.level);
+                draw_status_ring(cr, x, y, r, status.progress, color, h);
+                if status.level == Level::Normal && h <= 0.5 {
+                    hex(STATUS_ICON)
+                } else {
+                    hex(color)
+                }
+            }
+            None if h > 0.5 => "ffffff".into(),
+            None => "f0f0f0".into(),
+        };
+        self.draw_icon(cr, &it.icon, x, y, icon_size, scale, &stroke);
 
         if edit && !it.is_plus && !dragged {
             draw_remove_badge(cr, x + r * 0.72, y - r * 0.72);
@@ -1325,6 +1398,15 @@ impl Menu {
         }
         let _ = cr.pop_group_to_source();
         let _ = cr.paint_with_alpha(pose.alpha);
+    }
+
+    fn level_color(&self, level: Level) -> Color {
+        match level {
+            Level::Normal => TEXT,
+            Level::Active => self.style.active,
+            Level::Warning => self.style.warning,
+            Level::Critical => self.style.critical,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1357,9 +1439,14 @@ impl Menu {
             let hot_alpha = if it.has_image && !edit { 0.5 } else { 1.0 };
             cr.set_source_rgba(hr, hg, hb, 0.07 + (hot_alpha - 0.07) * h);
             let _ = cr.fill_preserve();
+            if it.status.is_some() {
+                // The status ring is the border.
+                cr.new_path();
+                return;
+            }
             cr.set_source_rgba(hr, hg, hb, 0.13 + 0.87 * h);
         }
-        cr.set_line_width(1.5);
+        cr.set_line_width(SLOT_BORDER_WIDTH);
         let _ = cr.stroke();
         cr.set_dash(&[], 0.0);
     }
@@ -1429,6 +1516,8 @@ impl Menu {
                         "All system actions are already in the menu"
                     }
                     Mode::System => "Pick a system action",
+                    Mode::Status if items.is_empty() => "All status icons are already in the menu",
+                    Mode::Status => "Pick a status icon",
                     Mode::Settings => "Click an entry to remove it, drag it to move it",
                     _ => "",
                 }
@@ -1774,6 +1863,29 @@ impl Menu {
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.25);
             let _ = cr.fill();
         }
+    }
+}
+
+fn hex(c: Color) -> String {
+    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b))
+}
+
+/// The slot border at radius `r`, with `progress` of it brighter, clockwise from the top.
+fn draw_status_ring(cr: &Context, x: f64, y: f64, r: f64, progress: f64, c: Color, hover: f64) {
+    use std::f64::consts::PI;
+    const EMPTY: f64 = 0.13;
+    const FILLED: f64 = 0.38;
+    cr.set_line_width(SLOT_BORDER_WIDTH);
+    cr.new_path();
+    cr.arc(x, y, r, 0.0, 2.0 * PI);
+    set_color(cr, c, EMPTY);
+    let _ = cr.stroke();
+    if progress > 0.001 {
+        let top = -PI / 2.0;
+        cr.arc(x, y, r, top, top + progress * 2.0 * PI);
+        set_color(cr, c, FILLED + (1.0 - FILLED) * hover);
+        let _ = cr.stroke();
     }
 }
 

@@ -9,6 +9,8 @@ mod service;
 mod widget;
 mod window;
 
+use window::status::StatusEntry;
+
 const APP_ID: &str = "com.cmihail.rusty-de";
 const DBUS_NAME: &str = "com.cmihail.RustyDE";
 const DBUS_PATH: &str = "/com/cmihail/RustyDE";
@@ -491,6 +493,32 @@ fn notifications_interface() -> NotificationsInterface {
     }
 }
 
+struct StatusInterface {
+    request_tx: async_channel::Sender<tokio::sync::oneshot::Sender<Vec<StatusEntry>>>,
+}
+
+#[zbus::interface(name = "com.cmihail.RustyDE.Status")]
+impl StatusInterface {
+    /// The bar's and the dock's status icons, for the radial menu.
+    async fn get(&self) -> zbus::fdo::Result<Vec<StatusEntry>> {
+        let failed = || zbus::fdo::Error::Failed("the GTK thread did not answer".into());
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        self.request_tx.send(reply_tx).await.map_err(|_| failed())?;
+        reply_rx.await.map_err(|_| failed())
+    }
+}
+
+fn status_interface() -> StatusInterface {
+    let (request_tx, request_rx) =
+        async_channel::unbounded::<tokio::sync::oneshot::Sender<Vec<StatusEntry>>>();
+    glib::spawn_future_local(async move {
+        while let Ok(reply_tx) = request_rx.recv().await {
+            let _ = reply_tx.send(window::status::all());
+        }
+    });
+    StatusInterface { request_tx }
+}
+
 struct LauncherInterface {
     launch_tx: async_channel::Sender<String>,
 }
@@ -546,6 +574,7 @@ fn setup_dbus_server(bars: std::rc::Rc<std::cell::RefCell<Vec<window::bar::Bar>>
     let interface = control_center_interface(bars);
     let launcher = launcher_interface();
     let notifications = notifications_interface();
+    let status = status_interface();
 
     // Setup D-Bus server on separate thread
     std::thread::spawn(move || {
@@ -574,6 +603,10 @@ fn setup_dbus_server(bars: std::rc::Rc<std::cell::RefCell<Vec<window::bar::Bar>>
                 .await
             {
                 eprintln!("Failed to register D-Bus notifications: {}", e);
+            }
+
+            if let Err(e) = connection.object_server().at(DBUS_PATH, status).await {
+                eprintln!("Failed to register D-Bus status: {}", e);
             }
 
             if let Err(e) = connection.request_name(DBUS_NAME).await {

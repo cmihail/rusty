@@ -118,10 +118,22 @@ pub fn audio_text(label: &str, volume: f64, muted: bool) -> String {
     }
 }
 
+pub fn current_network_text(network: &Network) -> String {
+    let wifi = network.wifi();
+    network_text(&NetworkInfo {
+        state: network.state(),
+        primary: network.primary(),
+        ssid: &wifi.ssid(),
+        strength: wifi.strength(),
+        frequency: wifi.frequency(),
+        wired_id: &network.ethernet().connection_id(),
+        wired_product: &network.ethernet().device_product(),
+    })
+}
+
 fn status_text() -> String {
     let battery = Battery::instance();
     let network = Network::instance();
-    let wifi = network.wifi();
     let bluetooth = Bluetooth::instance();
     let audio = Audio::instance();
     [
@@ -130,15 +142,7 @@ fn status_text() -> String {
             battery.time_to_full(),
             battery.time_to_empty(),
         ),
-        network_text(&NetworkInfo {
-            state: network.state(),
-            primary: network.primary(),
-            ssid: &wifi.ssid(),
-            strength: wifi.strength(),
-            frequency: wifi.frequency(),
-            wired_id: &network.ethernet().connection_id(),
-            wired_product: &network.ethernet().device_product(),
-        }),
+        current_network_text(&network),
         bluetooth_text(bluetooth.enabled(), &bluetooth.devices()),
         audio_text("Volume", audio.volume(), audio.muted()),
         audio_text("Microphone", audio.mic_volume(), audio.mic_muted()),

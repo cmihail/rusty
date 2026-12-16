@@ -28,10 +28,14 @@ takes Hyprland down.
 - **+**: shown while there are fewer than `max_actions` entries. It offers:
   - App: a grid of installed apps from their .desktop files, with their icons. Type to filter, Enter
     adds the first match, the wheel scrolls.
-  - System action: lock, suspend, log out, screenshot, notifications (rusty-de), color picker, mute, overview, restart, power off.
+  - System action: lock, suspend, log out, screenshot, color picker, mute, overview, restart, power off.
     Only actions whose program is installed and that are not in the menu yet are offered.
   - Command: adds an empty entry and opens the config file in your editor on its `exec` line. The menu
     reloads the file the next time it opens.
+  - Status icon: notifications, sound, microphone, bluetooth, network or battery, with the icon and
+    color rusty-de's bar shows and a ring for the level (volume, Wi-Fi signal, charge). Sound and
+    microphone toggle mute, notifications opens its panel, and the rest open the control center.
+    Read from rusty-de each time the menu opens. Without rusty-de, a plain icon is shown.
   - Launcher: adds universal search (`~/.local/bin/rusty-universal-search-wrapped`), the same
     launcher as the dock. Shown when it is installed and not in the menu yet.
 - **Esc** steps back one level, then closes. Clicking outside or pressing another button closes.
@@ -53,6 +57,12 @@ editor_command = "alacritty -e ${EDITOR:-vi} +{line} {file}"
 label = "Terminal"
 icon = "Alacritty"            # icon theme name, absolute path, or a built-in icon
 exec = "alacritty"            # run with sh -c
+
+[[actions]]
+label = "Sound"
+icon = "audio-volume-high-symbolic"   # shown when rusty-de is not running
+exec = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+status = "speaker"            # notifications, speaker, microphone, bluetooth, network or battery
 ```
 
 Built-in icons: lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power, code, terminal, bell.

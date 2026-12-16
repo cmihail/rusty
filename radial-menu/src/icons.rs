@@ -35,7 +35,37 @@ const SUBDIRS: &[&str] = &[
     "scalable/places",
     "48x48/places",
     "scalable/devices",
+    "scalable/status",
+    "symbolic/apps",
+    "symbolic/devices",
+    "symbolic/status",
+    "symbolic/legacy",
 ];
+
+/// Icons rusty-de bundles because icon themes do not have them.
+const BUNDLED_ICONS: &[(&str, &[u8])] = &[
+    (
+        "audio-headphones-muted-symbolic",
+        include_bytes!("../icons/audio-headphones-muted-symbolic.svg"),
+    ),
+    (
+        "audio-headset-muted-symbolic",
+        include_bytes!("../icons/audio-headset-muted-symbolic.svg"),
+    ),
+    (
+        "audio-headset-mic-symbolic",
+        include_bytes!("../icons/audio-headset-mic-symbolic.svg"),
+    ),
+    (
+        "audio-headset-mic-muted-symbolic",
+        include_bytes!("../icons/audio-headset-mic-muted-symbolic.svg"),
+    ),
+];
+
+fn load_bundled(name: &str, px: i32) -> Option<ImageSurface> {
+    let (_, svg) = BUNDLED_ICONS.iter().find(|(n, _)| *n == name)?;
+    render_svg(svg, px)
+}
 
 pub struct IconFinder {
     base_dirs: Vec<PathBuf>,
@@ -269,7 +299,11 @@ impl IconCache {
         let surf = if let Some(path) = builtin_icon(name) {
             render_svg(builtin_svg(path, stroke_hex).as_bytes(), px)
         } else {
-            let surf = self.finder.find(name).and_then(|p| load_icon_file(&p, px));
+            let surf = self
+                .finder
+                .find(name)
+                .and_then(|p| load_icon_file(&p, px))
+                .or_else(|| load_bundled(name, px));
             if name.ends_with("-symbolic") {
                 surf.and_then(|s| tint(s, stroke_hex))
             } else {
