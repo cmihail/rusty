@@ -39,11 +39,7 @@ fn main() {
     let app = Application::builder().application_id(APP_ID).build();
 
     app.connect_activate(|app| {
-        // Load and register resources
-        let resources_bytes = include_bytes!(concat!(env!("OUT_DIR"), "/resources.gresource"));
-        let resource_data = glib::Bytes::from_static(resources_bytes);
-        let resources = gio::Resource::from_data(&resource_data).expect("Failed to load resources");
-        gio::resources_register(&resources);
+        register_resources();
 
         // Add custom icon resource path
         if let Some(display) = Display::default() {
@@ -68,6 +64,7 @@ fn main() {
 
         setup_on_screen_display(app);
         setup_notification_popups(app);
+        window::cursor_alert::init();
 
         create_bars_for_monitors(app);
 
@@ -76,6 +73,13 @@ fn main() {
     });
 
     app.run();
+}
+
+fn register_resources() {
+    let resources_bytes = include_bytes!(concat!(env!("OUT_DIR"), "/resources.gresource"));
+    let resource_data = glib::Bytes::from_static(resources_bytes);
+    let resources = gio::Resource::from_data(&resource_data).expect("Failed to load resources");
+    gio::resources_register(&resources);
 }
 
 fn setup_power_profile_handler() {

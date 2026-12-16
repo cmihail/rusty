@@ -1,5 +1,6 @@
 pub mod bar;
 pub mod confirmation_dialog;
+pub mod cursor_alert;
 pub mod dock;
 pub mod launch_spinner;
 pub mod notification_popups;

@@ -160,6 +160,14 @@ impl Hyprland {
         }
     }
 
+    /// Runs `lua` as a script. Only a Lua config supports it.
+    pub fn eval(&self, lua: &str) -> Result<(), String> {
+        match run_hyprctl(&["eval", lua])?.trim() {
+            "ok" => Ok(()),
+            other => Err(format!("hyprctl rejected the script: {}", other)),
+        }
+    }
+
     /// Runs `lua` (e.g. `hl.dsp.window.close()`) under a Lua config, falling back to
     /// `legacy` (e.g. `killactive`) when Hyprland runs a hyprlang config.
     pub fn dispatch(&self, lua: &str, legacy: &str) -> Result<(), String> {

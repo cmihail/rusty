@@ -12,6 +12,7 @@ A GTK4-based desktop environment bar written in Rust, designed to work with Hypr
 - Screen brightness control
 - Multi-monitor support with automatic hotplug detection
 - Hyprland workspace integration
+- Cursor color alerts for notifications, urgent windows and being offline (needs the cursor-alert Hyprland plugin)
 - Input method (Fcitx) integration
 
 ## Installation

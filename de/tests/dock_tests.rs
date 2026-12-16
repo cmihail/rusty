@@ -4,12 +4,11 @@ use rusty_de::service::desktop_entry::{self, DesktopEntry};
 use rusty_de::service::hyprland::{Client, Workspace};
 use rusty_de::window::dock::{dock_entries, in_dock_area, is_notified, notifications_of};
 use rusty_de::window::dock::{dock_orientation, handle_matrix, layer_namespace, popover_side};
-use rusty_de::window::dock::{handle_color, handle_curve, track_urgent};
+use rusty_de::window::dock::{handle_color, handle_curve, item_badge, UrgentWindows};
 use rusty_de::window::dock::{layout_icon, toggled_layout};
 use rusty_de::window::dock::{main_connector, monitor_key};
 use rusty_de::window::dock::{pin_entries, PinnedSlot};
 use rusty_de::window::dock::{workspace_badge, MINIMIZED_WORKSPACE};
-use std::collections::HashSet;
 
 #[test]
 fn test_handle_curve_is_slim_at_the_edges_and_full_height_in_the_middle() {
@@ -77,17 +76,38 @@ fn test_workspace_badge() {
 }
 
 #[test]
-fn test_track_urgent_until_focused_or_closed() {
-    let mut urgent = HashSet::new();
+fn test_item_badge_marks_an_urgent_window_without_a_workspace_badge() {
+    let minimized = workspace(-98, MINIMIZED_WORKSPACE);
 
-    assert!(track_urgent(&mut urgent, "urgent", "a1"));
-    assert!(track_urgent(&mut urgent, "urgent", "b2"));
-    assert!(!track_urgent(&mut urgent, "urgent", "a1"));
-    assert!(!track_urgent(&mut urgent, "openwindow", "a1"));
-    assert!(track_urgent(&mut urgent, "activewindowv2", "a1"));
-    assert!(!track_urgent(&mut urgent, "activewindowv2", "a1"));
-    assert!(track_urgent(&mut urgent, "closewindow", "b2"));
-    assert!(urgent.is_empty());
+    assert_eq!(item_badge(&minimized, false), None);
+    assert_eq!(item_badge(&minimized, true).as_deref(), Some("!"));
+    assert_eq!(item_badge(&workspace(3, "3"), true).as_deref(), Some("3"));
+}
+
+#[test]
+fn test_urgent_windows_until_focused_or_closed() {
+    let mut urgent = UrgentWindows::default();
+
+    assert!(urgent.track("urgent", "a1"));
+    assert!(urgent.track("urgent", "b2"));
+    assert!(!urgent.track("urgent", "a1"));
+    assert!(!urgent.track("openwindow", "a1"));
+    assert!(urgent.contains("a1"));
+    assert!(urgent.track("activewindowv2", "a1"));
+    assert!(!urgent.contains("a1"));
+    assert!(urgent.track("closewindow", "b2"));
+    assert_eq!(urgent.count(), 0);
+}
+
+#[test]
+fn test_urgent_windows_ignore_the_focused_window() {
+    let mut urgent = UrgentWindows::new("a1".to_string());
+
+    assert!(!urgent.track("urgent", "a1"));
+    assert!(!urgent.track("activewindowv2", "b2"));
+    assert!(!urgent.track("urgent", "b2"));
+    assert!(urgent.track("urgent", "a1"));
+    assert_eq!(urgent.count(), 1);
 }
 
 #[test]

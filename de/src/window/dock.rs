@@ -291,14 +291,48 @@ pub fn layout_icon(layout: &str) -> &'static str {
     }
 }
 
-/// Updates the windows asking for attention from a Hyprland event. They stay urgent until
-/// focused or closed. Returns whether the set changed.
-pub fn track_urgent(urgent: &mut HashSet<String>, event: &str, address: &str) -> bool {
-    match event {
-        "urgent" => urgent.insert(address.to_string()),
-        "activewindowv2" | "closewindow" => urgent.remove(address),
-        _ => false,
+/// The windows asking for attention, by address. They stay urgent until focused or closed.
+#[derive(Debug, Default)]
+pub struct UrgentWindows {
+    focused: String,
+    addresses: HashSet<String>,
+}
+
+impl UrgentWindows {
+    pub fn new(focused: String) -> Self {
+        Self {
+            focused,
+            addresses: HashSet::new(),
+        }
     }
+
+    /// Updates the windows from a Hyprland event. Returns whether the urgent ones changed.
+    pub fn track(&mut self, event: &str, address: &str) -> bool {
+        match event {
+            // No focus event would follow to clear the window that already has focus.
+            "urgent" if address == self.focused => false,
+            "urgent" => self.addresses.insert(address.to_string()),
+            "activewindowv2" => {
+                self.focused = address.to_string();
+                self.addresses.remove(address)
+            }
+            "closewindow" => self.addresses.remove(address),
+            _ => false,
+        }
+    }
+
+    pub fn contains(&self, address: &str) -> bool {
+        self.addresses.contains(address)
+    }
+
+    pub fn count(&self) -> usize {
+        self.addresses.len()
+    }
+}
+
+/// The window's workspace badge. An urgent window without one gets "!" so it is still marked.
+pub fn item_badge(workspace: &Workspace, urgent: bool) -> Option<String> {
+    workspace_badge(workspace).or_else(|| urgent.then(|| "!".to_string()))
 }
 
 /// Whether `class` matches one of the notified window classes, ignoring case.
@@ -343,7 +377,7 @@ fn notification_classes() -> Vec<String> {
 }
 
 /// Open notifications, or none while Do Not Disturb hides them.
-fn visible_notification_count() -> usize {
+pub fn visible_notification_count() -> usize {
     let notifications = Notifications::instance();
     if notifications.dont_disturb() {
         return 0;
@@ -391,7 +425,7 @@ struct DockState {
     hide_generation: Cell<u64>,
     show_generation: Cell<u64>,
     show_pending: Cell<bool>,
-    urgent: RefCell<HashSet<String>>,
+    urgent: RefCell<UrgentWindows>,
     popover: RefCell<Option<Popover>>,
     popover_generation: Cell<u64>,
     rebuild_pending: Cell<bool>,
@@ -403,6 +437,13 @@ struct DockState {
 pub struct Dock {
     _trigger: ApplicationWindow,
     _state: Rc<DockState>,
+}
+
+pub fn focused_address() -> String {
+    Hyprland::instance()
+        .and_then(|hyprland| hyprland.focused_client())
+        .map(|client| client.address)
+        .unwrap_or_default()
 }
 
 impl Dock {
@@ -430,7 +471,7 @@ impl Dock {
             hide_generation: Cell::new(0),
             show_generation: Cell::new(0),
             show_pending: Cell::new(false),
-            urgent: RefCell::new(HashSet::new()),
+            urgent: RefCell::new(UrgentWindows::new(focused_address())),
             popover: RefCell::new(None),
             popover_generation: Cell::new(0),
             rebuild_pending: Cell::new(false),
@@ -640,18 +681,17 @@ impl Dock {
             let state = weak.upgrade()?;
             let event = args.get(1).and_then(|v| v.get::<String>().ok())?;
             let data = args.get(2).and_then(|v| v.get::<String>().ok());
-            let urgent_changed = track_urgent(
-                &mut state.urgent.borrow_mut(),
-                &event,
-                data.as_deref().unwrap_or_default(),
-            );
+            let urgent_changed = state
+                .urgent
+                .borrow_mut()
+                .track(&event, data.as_deref().unwrap_or_default());
             if urgent_changed {
                 update_handle(&state);
             }
             // The hidden dock still follows window changes so the handle keeps its width.
             let resize = RESIZE_EVENTS.contains(&event.as_str());
             let relabel = event == "windowtitlev2";
-            if resize || (relabel && state.window.is_visible()) {
+            if resize || ((relabel || urgent_changed) && state.window.is_visible()) {
                 rebuild(&state);
             }
             if resize {
@@ -728,7 +768,7 @@ fn update_handle(state: &DockState) {
     let color = handle_color(
         online,
         visible_notification_count(),
-        state.urgent.borrow().len(),
+        state.urgent.borrow().count(),
     );
     state.handle.set_css_classes(&[color]);
     state.handle.queue_draw();
@@ -1144,7 +1184,7 @@ fn run_in_scope(program: &OsStr, args: &[&str], env: &[(&str, &str)]) -> bool {
 }
 
 /// The icon is inset so the corner badge sits mostly outside it.
-fn icon_with_badge(icon: Image, badge_text: Option<String>, notified: bool) -> Overlay {
+fn icon_with_badge(icon: Image, badge_text: Option<String>, alert: bool) -> Overlay {
     let overlay = Overlay::new();
     icon.set_margin_top(BADGE_INSET);
     icon.set_margin_bottom(BADGE_INSET);
@@ -1157,8 +1197,8 @@ fn icon_with_badge(icon: Image, badge_text: Option<String>, notified: bool) -> O
     };
     let badge = Label::new(Some(&text));
     badge.add_css_class("DockBadge");
-    if notified {
-        badge.add_css_class("notified");
+    if alert {
+        badge.add_css_class("alert");
     }
     badge.set_halign(Align::End);
     badge.set_valign(Align::Start);
@@ -1172,8 +1212,10 @@ fn item_button(state: &Rc<DockState>, entry: DockEntry, notified: bool) -> Widge
     let class = client.class.clone();
     let button = Button::new();
     button.add_css_class("DockItem");
-    let badge = workspace_badge(&client.workspace);
-    button.set_child(Some(&icon_with_badge(icon_image(client), badge, notified)));
+    let urgent = state.urgent.borrow().contains(&client.address);
+    let badge = item_badge(&client.workspace, urgent);
+    let icon = icon_with_badge(icon_image(client), badge, notified || urgent);
+    button.set_child(Some(&icon));
     if entry.minimized {
         button.add_css_class("minimized");
     }
