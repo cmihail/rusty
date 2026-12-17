@@ -10,6 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::config::Config;
 use crate::service::audio::Audio;
 use crate::service::battery::Battery;
 use crate::service::bluetooth::Bluetooth;
@@ -59,7 +60,7 @@ pub struct Bar {
     _popover: Popover,
     _bar_button: MenuButton,
     _control_center: Rc<ControlCenter>,
-    _dock: Rc<Dock>,
+    _dock: Option<Rc<Dock>>,
 }
 
 impl Bar {
@@ -104,11 +105,12 @@ impl Bar {
         popover.set_child(Some(control_center.widget()));
         bar_button.set_popover(Some(&popover));
 
-        let dock_button = Self::create_dock_status(monitor);
-        Self::share_popover(&popover, &bar_button, &dock_button, monitor);
-        let dock = Rc::new(Dock::new(app, monitor, dock_button.clone().upcast()));
+        let dock = Config::read()
+            .dock
+            .enabled
+            .then(|| Self::create_dock(app, monitor, &popover, &bar_button));
 
-        Self::connect_popover_visibility(&popover, &window, &dock_button, &control_center, &dock);
+        Self::connect_popover_visibility(&popover, &window, &bar_button, &control_center);
 
         // Add keyboard controller to popover
         popover.add_controller(Self::create_popover_key_controller(&popover));
@@ -170,24 +172,19 @@ impl Bar {
     fn connect_popover_visibility(
         popover: &Popover,
         window: &ApplicationWindow,
-        dock_button: &MenuButton,
+        bar_button: &MenuButton,
         control_center: &Rc<ControlCenter>,
-        dock: &Rc<Dock>,
     ) {
         // Setup keyboard mode based on popover visibility and refresh languages
         popover.connect_show(clone!(
             #[weak]
             window,
             #[weak]
-            dock_button,
+            bar_button,
             #[strong]
             control_center,
-            #[strong]
-            dock,
             move |popover| {
-                if popover.parent().as_ref() == Some(dock_button.upcast_ref()) {
-                    dock.hold(true);
-                } else {
+                if popover.parent().as_ref() == Some(bar_button.upcast_ref()) {
                     window.set_keyboard_mode(KeyboardMode::OnDemand);
                 }
                 // Refresh language list when opening control center
@@ -200,12 +197,7 @@ impl Bar {
         popover.connect_hide(clone!(
             #[weak]
             window,
-            #[strong]
-            dock,
-            move |_| {
-                window.set_keyboard_mode(KeyboardMode::None);
-                dock.hold(false);
-            }
+            move |_| window.set_keyboard_mode(KeyboardMode::None)
         ));
     }
 
@@ -310,6 +302,35 @@ impl Bar {
         Self::setup_time_updates(&time_label);
 
         container
+    }
+
+    fn create_dock(
+        app: &gtk4::Application,
+        monitor: &Monitor,
+        popover: &Popover,
+        bar_button: &MenuButton,
+    ) -> Rc<Dock> {
+        let dock_button = Self::create_dock_status(monitor);
+        Self::share_popover(popover, bar_button, &dock_button, monitor);
+        let dock = Rc::new(Dock::new(app, monitor, dock_button.clone().upcast()));
+
+        popover.connect_show(clone!(
+            #[weak]
+            dock_button,
+            #[strong]
+            dock,
+            move |popover| {
+                if popover.parent().as_ref() == Some(dock_button.upcast_ref()) {
+                    dock.hold(true);
+                }
+            }
+        ));
+        popover.connect_hide(clone!(
+            #[strong]
+            dock,
+            move |_| dock.hold(false)
+        ));
+        dock
     }
 
     fn create_dock_status(monitor: &Monitor) -> MenuButton {
@@ -944,6 +965,8 @@ impl Drop for Bar {
         // Hide and close the window before dropping
         self._window.set_visible(false);
         self._window.close();
-        self._dock.close();
+        if let Some(dock) = &self._dock {
+            dock.close();
+        }
     }
 }
