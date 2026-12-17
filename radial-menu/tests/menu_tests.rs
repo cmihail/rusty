@@ -96,6 +96,33 @@ fn click_outside_closes() {
 }
 
 #[test]
+fn press_on_another_monitor_closes() {
+    for p in [
+        Point::new(-1018.0, 499.0),
+        Point::new(1920.0, 540.0),
+        Point::new(960.0, -1.0),
+        Point::new(960.0, 1080.0),
+    ] {
+        let mut m = open_menu(3);
+        assert!(m.close_if_outside_monitor(p, 1000.0));
+        assert!(m.closing());
+        assert!(!m.close_if_outside_monitor(p, 1001.0));
+    }
+
+    let mut m = open_menu(3);
+    m.click(m.center(), 1000.0);
+    assert_eq!(m.mode(), Mode::Settings);
+    assert!(m.close_if_outside_monitor(Point::new(2000.0, 540.0), 1001.0));
+}
+
+#[test]
+fn press_on_the_menu_monitor_is_left_to_the_click_handler() {
+    let mut m = open_menu(3);
+    assert!(!m.close_if_outside_monitor(Point::new(10.0, 10.0), 1000.0));
+    assert!(!m.closing());
+}
+
+#[test]
 fn hub_toggles_settings_and_settings_remove_entries() {
     let mut m = open_menu(3);
     m.click(m.center(), 1000.0);
