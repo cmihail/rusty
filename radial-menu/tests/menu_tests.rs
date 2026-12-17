@@ -3,6 +3,7 @@ use rusty_radial_menu::config::Action;
 use rusty_radial_menu::layout::{Point, Rect};
 use rusty_radial_menu::menu::{Key, Menu, Mode, Style};
 use rusty_radial_menu::status::{Level, Status};
+use rusty_radial_menu::workspace_layout::{WorkspaceLayout, TOGGLE_EXEC};
 
 const MON: Rect = Rect {
     x: 0.0,
@@ -433,4 +434,29 @@ fn status_icon_choice_opens_its_own_ring() {
     assert_eq!(m.mode(), Mode::Status);
     m.key(Key::Escape, 2100.0);
     assert_eq!(m.mode(), Mode::Add);
+}
+
+fn render_with_layout(exec: &str, workspace: Option<(i64, &str)>) -> Vec<u8> {
+    let mut m = Menu::new(Style::default());
+    m.actions = vec![action("Toggle layout", "layout-tiling", exec)];
+    m.workspace_layout = workspace.map(|(id, layout)| WorkspaceLayout {
+        id,
+        layout: layout.into(),
+    });
+    m.open(Point::new(960.0, 540.0), MON, 0.0);
+    m.tick(1000.0);
+    let mut surf = cairo::ImageSurface::create(cairo::Format::ARgb32, 1920, 1080).unwrap();
+    let cr = cairo::Context::new(&surf).unwrap();
+    m.draw(&cr, 1.0);
+    drop(cr);
+    let pixels = surf.data().unwrap().to_vec();
+    pixels
+}
+
+#[test]
+fn layout_entry_shows_the_layout() {
+    let tiling = render_with_layout(TOGGLE_EXEC, Some((1, "dwindle")));
+    assert!(tiling != render_with_layout(TOGGLE_EXEC, Some((1, "scrolling"))));
+    assert!(tiling == render_with_layout(TOGGLE_EXEC, Some((2, "dwindle"))));
+    assert!(render_with_layout("cmd", None) == render_with_layout("cmd", Some((1, "scrolling"))));
 }

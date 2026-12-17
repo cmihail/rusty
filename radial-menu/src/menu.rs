@@ -17,6 +17,7 @@ use crate::presets::{
     builtin_icon, installed, launcher_preset, status_presets, system_presets, Preset,
 };
 use crate::status::{status_id, Level, Status};
+use crate::workspace_layout::{WorkspaceLayout, TOGGLE_EXEC};
 
 const OPEN_MS: f64 = 260.0;
 const STAGGER_MS: f64 = 14.0;
@@ -157,6 +158,16 @@ impl SlotItem {
         }
         self
     }
+
+    /// Draws the current layout in place of the icon.
+    fn with_layout(mut self, workspace: Option<&WorkspaceLayout>) -> Self {
+        if let Some(w) = workspace {
+            self.icon = w.icon().into();
+            self.sub = w.layout.clone();
+            self.has_image = false;
+        }
+        self
+    }
 }
 
 /// Where a slot is drawn this frame, before hover growth.
@@ -270,6 +281,8 @@ pub struct Menu {
     pub notification_count: u32,
     /// rusty-de's statuses by id. Empty when it is not running.
     pub statuses: HashMap<String, Status>,
+    /// Shown on the entry that toggles the layout. None until Hyprland answers.
+    pub workspace_layout: Option<WorkspaceLayout>,
 
     style: Style,
     icons: IconCache,
@@ -316,6 +329,7 @@ impl Menu {
             chord_ms: 80,
             max_actions: 10,
             notification_count: 0,
+            workspace_layout: None,
             statuses: HashMap::new(),
             style,
             icons,
@@ -474,6 +488,11 @@ impl Menu {
                     ..SlotItem::new(&a.label, &sub, &a.icon)
                 }
                 .with_status(status_id(a).and_then(|id| self.statuses.get(id)))
+                .with_layout(
+                    self.workspace_layout
+                        .as_ref()
+                        .filter(|_| a.exec == TOGGLE_EXEC),
+                )
             })
             .collect();
         if self.actions.len() < self.max_actions {

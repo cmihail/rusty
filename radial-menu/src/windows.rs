@@ -2,7 +2,8 @@
 //! dock does. Single-instance apps ignore a second start and leave their window hidden.
 
 use serde::Deserialize;
-use std::process::Command;
+
+use crate::hyprland::hyprctl;
 
 /// Where the dock parks minimized windows.
 pub const MINIMIZED_WORKSPACE: &str = "special:minimized";
@@ -53,16 +54,6 @@ pub fn restore_dispatches(client: &Client, active: i64) -> Vec<String> {
     }
     out.push(format!("hl.dsp.focus({{ window = '{window}' }})"));
     out
-}
-
-fn hyprctl(args: &[&str]) -> Option<String> {
-    let out = crate::hyprland::target_live(&mut Command::new("hyprctl"))
-        .args(args)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn process_program(pid: i32) -> Option<String> {

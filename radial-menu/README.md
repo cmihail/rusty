@@ -28,7 +28,10 @@ takes Hyprland down.
 - **+**: shown while there are fewer than `max_actions` entries. It offers:
   - App: a grid of installed apps from their .desktop files, with their icons. Type to filter, Enter
     adds the first match, the wheel scrolls.
-  - System action: lock, suspend, log out, screenshot, color picker, mute, overview, restart, power off.
+  - System action: lock, suspend, log out, screenshot, color picker, mute, overview, toggle layout,
+    restart, power off.
+    Toggle layout switches the active workspace between scrolling and the default tiling layout until
+    the Hyprland config is reloaded. Its icon shows the current layout.
     Only actions whose program is installed and that are not in the menu yet are offered.
   - Command: adds an empty entry and opens the config file in your editor on its `exec` line. The menu
     reloads the file the next time it opens.
@@ -65,7 +68,8 @@ exec = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
 status = "speaker"            # notifications, speaker, microphone, bluetooth, network or battery
 ```
 
-Built-in icons: lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power, code, terminal, bell.
+Built-in icons: lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power, code, terminal, bell,
+layout-tiling, layout-scrolling.
 
 A file that does not parse is reported with `notify-send`, and the menu keeps the last good version.
 

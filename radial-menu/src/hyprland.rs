@@ -98,3 +98,14 @@ pub fn target_live(cmd: &mut Command) -> &mut Command {
     }
     cmd
 }
+
+/// The output of hyprctl, or None when it fails.
+pub fn hyprctl(args: &[&str]) -> Option<String> {
+    let out = target_live(&mut Command::new("hyprctl"))
+        .args(args)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}

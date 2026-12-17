@@ -1,6 +1,7 @@
 //! System actions offered by "+" and the built-in stroke icons the menu uses.
 
 use crate::config::Action;
+use crate::workspace_layout;
 
 /// SVG path data in a 24x24 box, drawn as a 1.8 px stroke.
 const BUILTIN_ICONS: &[(&str, &str)] = &[
@@ -26,6 +27,11 @@ const BUILTIN_ICONS: &[(&str, &str)] = &[
         "overview",
         "M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z",
     ),
+    (
+        "layout-tiling",
+        "M3 4h8v16H3zM14 4h7v6.5h-7zM14 13.5h7V20h-7z",
+    ),
+    ("layout-scrolling", "M8 4h8v16H8zM5 7H2v10h3M19 7h3v10h-3"),
     (
         "close-window",
         concat!(
@@ -131,6 +137,12 @@ pub fn system_presets() -> Vec<Preset> {
             "overview",
             "hyprctl eval 'hl.plugin.workspace_overview.dispatch(\"toggle\")'",
             "hyprctl",
+        ),
+        preset(
+            "Toggle layout",
+            "layout-tiling",
+            workspace_layout::TOGGLE_EXEC,
+            "rusty-radial-menu",
         ),
         preset("Restart", "restart", "systemctl reboot", "systemctl"),
         preset("Power off", "power", "systemctl poweroff", "systemctl"),

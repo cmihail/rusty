@@ -57,7 +57,7 @@ const HEADER: &str = "\
 # The menu rewrites this file when it changes, so comments here are not kept.
 # icon: an icon theme name (as in a .desktop file), an absolute path, or a built-in name:
 # lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power,
-# code, terminal, bell.
+# code, terminal, bell, layout-tiling, layout-scrolling.
 # status: a live rusty-de icon with a level ring instead of icon: notifications, speaker,
 # microphone, bluetooth, network, battery.
 

@@ -24,6 +24,7 @@ use rusty_radial_menu::notifications::opens_notifications;
 use rusty_radial_menu::search_path;
 use rusty_radial_menu::status::{self, StatusEntry};
 use rusty_radial_menu::windows;
+use rusty_radial_menu::workspace_layout;
 
 const APP_ID: &str = "io.github.cmihail.RustyRadialMenu";
 const NAMESPACE: &str = "rusty-radial-menu";
@@ -539,6 +540,24 @@ fn fetch_statuses(state: &Shared) {
     );
 }
 
+/// Reads the workspace layout off the main thread, so a slow Hyprland never delays the menu.
+fn fetch_workspace_layout(state: &Shared) {
+    let state = state.clone();
+    glib::spawn_future_local(async move {
+        let layout = gio::spawn_blocking(workspace_layout::active)
+            .await
+            .ok()
+            .flatten();
+        let mut d = state.borrow_mut();
+        if let Some(menu) = d.menu.as_mut() {
+            menu.workspace_layout = layout;
+        }
+        if let Some(s) = &d.surface {
+            s.area.queue_draw();
+        }
+    });
+}
+
 /// Calls rusty-de and redraws the menu after `apply`, which gets None when the call failed.
 fn call_rusty_de<T: glib::variant::FromVariant + 'static>(
     state: &Shared,
@@ -579,6 +598,7 @@ fn handle(state: &Shared, msg: Message) {
             open_menu(state, &monitor, x, y);
             fetch_notification_count(state);
             fetch_statuses(state);
+            fetch_workspace_layout(state);
         }
         Message::Hello => push_trigger(&state.borrow().config),
     }
@@ -668,6 +688,15 @@ fn extend_path() {
 }
 
 fn main() -> glib::ExitCode {
+    if std::env::args().nth(1).as_deref() == Some(workspace_layout::TOGGLE_FLAG) {
+        return match workspace_layout::toggle_active() {
+            Ok(()) => glib::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("rusty-radial-menu: {e}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
     // Before GTK starts any thread, since changing the environment is not thread-safe.
     extend_path();
     let app = gtk4::Application::builder().application_id(APP_ID).build();

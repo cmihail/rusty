@@ -11,3 +11,4 @@ pub mod presets;
 pub mod search_path;
 pub mod status;
 pub mod windows;
+pub mod workspace_layout;
