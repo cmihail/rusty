@@ -301,6 +301,7 @@ fn create_surface(state: &Shared, monitor: &gdk::Monitor, connector: &str) -> Su
     connect_release(state, &area);
     connect_scroll(state, &area);
     connect_keys(state, &window);
+    connect_click_on_other_monitor(state, &window);
 
     Surface {
         window,
@@ -377,6 +378,29 @@ fn connect_click(state: &Shared, area: &gtk4::DrawingArea) {
         });
     }
     area.add_controller(click);
+}
+
+/// Hyprland sends every click to the surface with exclusive keyboard focus, so one on another
+/// monitor arrives here with a position outside the window, where no child widget gets it.
+fn connect_click_on_other_monitor(state: &Shared, window: &gtk4::ApplicationWindow) {
+    let legacy = gtk4::EventControllerLegacy::new();
+    let state = state.clone();
+    legacy.connect_event(move |_, event| {
+        if event.event_type() != gdk::EventType::ButtonPress {
+            return glib::Propagation::Proceed;
+        }
+        let closed = event.position().is_some_and(|(x, y)| {
+            let mut d = state.borrow_mut();
+            d.menu
+                .as_mut()
+                .is_some_and(|m| m.close_if_outside_monitor(Point::new(x, y), now_ms()))
+        });
+        if closed {
+            ensure_ticking(&state);
+        }
+        glib::Propagation::Proceed
+    });
+    window.add_controller(legacy);
 }
 
 /// GestureClick drops its release once the pointer moves, so a drag's release is read here.

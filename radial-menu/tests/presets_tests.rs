@@ -28,6 +28,14 @@ fn every_preset_icon_is_builtin_or_symbolic() {
 }
 
 #[test]
+fn apps_and_overview_icons_differ() {
+    assert_ne!(
+        builtin_icon("apps").unwrap(),
+        builtin_icon("overview").unwrap()
+    );
+}
+
+#[test]
 fn accent_defaults_to_the_theme() {
     assert_eq!(Config::default().accent, "");
 }

@@ -41,7 +41,8 @@ takes Hyprland down.
     Read from rusty-de each time the menu opens. Without rusty-de, a plain icon is shown.
   - Launcher: adds universal search (`~/.local/bin/rusty-universal-search-wrapped`), the same
     launcher as the dock. Shown when it is installed and not in the menu yet.
-- **Esc** steps back one level, then closes. Clicking outside or pressing another button closes.
+- **Esc** steps back one level, then closes. Clicking outside, on any monitor, or pressing another button
+  closes.
 
 ## Configuration
 

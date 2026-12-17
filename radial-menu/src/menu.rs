@@ -564,6 +564,15 @@ impl Menu {
         self.app_hover = AppHover::None;
     }
 
+    /// Closes on a press at p beyond the menu's monitor. Returns whether it did.
+    pub fn close_if_outside_monitor(&mut self, p: Point, now_ms: f64) -> bool {
+        if !self.visible || self.closing || self.monitor.contains(p) {
+            return false;
+        }
+        self.close(now_ms, None);
+        true
+    }
+
     fn hit_slot(&self, p: Point) -> Hit {
         if self.mode == Mode::Apps || self.layout.slots.is_empty() {
             return Hit::None;
