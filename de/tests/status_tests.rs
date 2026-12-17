@@ -2,8 +2,9 @@ use rusty_de::service::battery::BatteryState;
 use rusty_de::service::network::{NetworkState, NetworkType};
 use rusty_de::window::status::{
     battery_level, bluetooth_level, network_level, network_progress, notifications,
-    notifications_text, speaker_level, summary, Level,
+    notifications_text, speaker_level, Level,
 };
+use rusty_de::window::status_tooltip::summary;
 
 #[test]
 fn speaker_is_critical_when_muted_and_warns_above_full_volume() {

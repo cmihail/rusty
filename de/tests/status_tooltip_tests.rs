@@ -1,7 +1,8 @@
 use rusty_de::service::bluetooth::BluetoothDevice;
 use rusty_de::service::network::{NetworkState, NetworkType};
 use rusty_de::window::status_tooltip::{
-    audio_text, battery_text, bluetooth_text, frequency_text, network_text, NetworkInfo,
+    audio_text, battery_text, bluetooth_summary, bluetooth_text, frequency_text, network_text,
+    NetworkInfo,
 };
 
 fn device(name: &str, connected: bool, battery: Option<u8>) -> BluetoothDevice {
@@ -88,6 +89,25 @@ fn test_bluetooth_text() {
         bluetooth_text(true, &devices),
         "Bluetooth: On, 2 connected, 2 paired\n  Keyboard\n    Battery: 80%\n    Address: \
          AA:BB:CC:DD:EE:01\n  Buds\n    Address: AA:BB:CC:DD:EE:01"
+    );
+}
+
+#[test]
+fn test_bluetooth_summary_lists_the_lowest_battery_first() {
+    assert_eq!(bluetooth_summary(false, &[]), "Off");
+    assert_eq!(
+        bluetooth_summary(true, &[device("Mouse", false, Some(10))]),
+        "On, 0 connected, 1 paired"
+    );
+    let devices = [
+        device("Buds", true, None),
+        device("Keyboard", true, Some(80)),
+        device("Mouse", true, Some(35)),
+        device("Speaker", false, Some(5)),
+    ];
+    assert_eq!(
+        bluetooth_summary(true, &devices),
+        "Mouse 35%, Keyboard 80%, Buds"
     );
 }
 

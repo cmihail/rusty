@@ -10,7 +10,7 @@ use crate::service::bluetooth::Bluetooth;
 use crate::service::network::{Network, NetworkState, NetworkType};
 use crate::service::notifications::Notifications;
 use crate::window::status_tooltip::{
-    audio_text, battery_text, bluetooth_text, current_network_text,
+    audio_text, battery_text, bluetooth_summary, current_network_text, summary,
 };
 
 /// The ring fills one step per notification, full from this count on.
@@ -200,12 +200,6 @@ pub fn notifications_text(count: usize, dont_disturb: bool) -> String {
     }
 }
 
-/// The first line of a tooltip text without its "Name: " prefix.
-pub fn summary(text: &str) -> String {
-    let line = text.lines().next().unwrap_or_default();
-    line.split_once(": ").map_or(line, |(_, s)| s).to_string()
-}
-
 /// Id, icon name, ring progress, level name and summary, as sent over D-Bus.
 pub type StatusEntry = (String, String, f64, String, String);
 
@@ -251,7 +245,7 @@ pub fn all() -> Vec<StatusEntry> {
         entry(
             "bluetooth",
             bluetooth(&bt),
-            summary(&bluetooth_text(bt.enabled(), &bt.devices())),
+            bluetooth_summary(bt.enabled(), &bt.devices()),
         ),
         entry(
             "network",

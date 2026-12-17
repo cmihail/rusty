@@ -109,6 +109,29 @@ pub fn bluetooth_text(enabled: bool, devices: &[BluetoothDevice]) -> String {
     text
 }
 
+/// One line with the battery of each connected device, lowest first because the end may be cut off.
+pub fn bluetooth_summary(enabled: bool, devices: &[BluetoothDevice]) -> String {
+    let mut connected: Vec<&BluetoothDevice> = devices.iter().filter(|d| d.connected).collect();
+    if !enabled || connected.is_empty() {
+        return summary(&bluetooth_text(enabled, devices));
+    }
+    connected.sort_by_key(|d| d.battery_percentage.unwrap_or(u8::MAX));
+    connected
+        .iter()
+        .map(|d| match d.battery_percentage {
+            Some(battery) => format!("{} {}%", d.name, battery),
+            None => d.name.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The first line of a tooltip text without its "Name: " prefix.
+pub fn summary(text: &str) -> String {
+    let line = text.lines().next().unwrap_or_default();
+    line.split_once(": ").map_or(line, |(_, s)| s).to_string()
+}
+
 pub fn audio_text(label: &str, volume: f64, muted: bool) -> String {
     let percentage = (volume * 100.0).round() as i32;
     if muted {
