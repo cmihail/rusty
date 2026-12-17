@@ -12,7 +12,7 @@ A GTK4-based desktop environment bar written in Rust, designed to work with Hypr
 - Screen brightness control
 - Multi-monitor support with automatic hotplug detection
 - Hyprland workspace integration
-- Cursor color alerts for notifications, urgent windows and being offline (needs the cursor-alert Hyprland plugin)
+- Cursor badges for notifications, urgent windows and being offline (see [Cursor Alerts](#cursor-alerts))
 - Input method (Fcitx) integration
 
 ## Installation
@@ -87,6 +87,37 @@ The application automatically handles system suspend/resume:
 3. This prevents "Lost connection to Wayland compositor" errors
 
 ## Configuration
+
+### Cursor Alerts
+
+The cursor gets a bell badge while a notification is open or a window is urgent, and a red
+Wi-Fi badge while offline. Each badge is a copy of your Xcursor theme, which `make-themes.py`
+(needs Python with numpy and Pillow) writes to `~/.icons`:
+
+```bash
+./cursors/make-themes.py ~/.icons/Bibata-Modern-Classic
+```
+
+Then name the theme in `~/.config/rusty/de.toml`. Use the same theme and size in Hyprland's
+`XCURSOR_THEME` and `XCURSOR_SIZE`.
+
+```toml
+[cursor]
+theme = "Bibata-Modern-Classic"
+size = 32
+```
+
+Hyprland shows a badge the next time the cursor changes shape, not at once.
+
+### Dock
+
+The dock is on by default. To turn it off, set this in `~/.config/rusty/de.toml` and restart
+the service:
+
+```toml
+[dock]
+enabled = false
+```
 
 ### Workspace Manager
 

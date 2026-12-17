@@ -14,10 +14,27 @@ pub struct ConfigData {
     pub bluetooth: BluetoothConfig,
     #[serde(default)]
     pub dock: DockConfig,
+    #[serde(default)]
+    pub cursor: Option<CursorConfig>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+/// The cursor theme that cursor alerts switch from. Without it there are no cursor alerts.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct CursorConfig {
+    pub theme: String,
+    #[serde(default = "default_cursor_size")]
+    pub size: u32,
+}
+
+fn default_cursor_size() -> u32 {
+    24
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct DockConfig {
+    /// Read when the bars are created, so a change needs a restart.
+    #[serde(default = "default_dock_enabled")]
+    pub enabled: bool,
     /// Desktop entry ids, without `.desktop`, in dock order.
     #[serde(default)]
     pub pinned: Vec<String>,
@@ -27,6 +44,21 @@ pub struct DockConfig {
     /// Positions of the other monitors, by monitor key, where they differ from the main one.
     #[serde(default)]
     pub positions: HashMap<String, DockPosition>,
+}
+
+fn default_dock_enabled() -> bool {
+    true
+}
+
+impl Default for DockConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_dock_enabled(),
+            pinned: Vec::new(),
+            position: DockPosition::default(),
+            positions: HashMap::new(),
+        }
+    }
 }
 
 impl DockConfig {
@@ -171,10 +203,12 @@ impl Config {
                 pinned: self.dock_pinned(),
                 position: self.dock_position(),
                 positions: self.dock_positions(),
+                ..Default::default()
             },
             bluetooth: BluetoothConfig {
                 expected_devices: self.bluetooth_expected_devices(),
             },
+            cursor: None,
         }
     }
 
@@ -199,7 +233,7 @@ impl Config {
         self.apply(Self::read());
     }
 
-    fn read() -> ConfigData {
+    pub fn read() -> ConfigData {
         fs::read_to_string(Self::config_path())
             .ok()
             .and_then(|contents| toml::from_str::<ConfigData>(&contents).ok())

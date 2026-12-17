@@ -2,12 +2,13 @@ use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use crate::config::{Config, CursorConfig};
 use crate::service::hyprland::Hyprland;
 use crate::service::network::{Network, NetworkState};
 use crate::service::notifications::Notifications;
 use crate::window::dock::{focused_address, visible_notification_count, UrgentWindows};
 
-/// The cursor colors of the cursor-alert Hyprland plugin.
+/// The badge on the cursor: none, a bell or a red Wi-Fi sign.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CursorAlert {
     None,
@@ -16,11 +17,12 @@ pub enum CursorAlert {
 }
 
 impl CursorAlert {
-    fn as_str(self) -> &'static str {
+    /// The theme `cursors/make-themes.py` wrote for this alert, or `base` itself without one.
+    pub fn theme(self, base: &str) -> String {
         match self {
-            Self::None => "none",
-            Self::Warning => "warning",
-            Self::Error => "error",
+            Self::None => base.to_string(),
+            Self::Warning => format!("{}-warning", base),
+            Self::Error => format!("{}-error", base),
         }
     }
 }
@@ -40,25 +42,22 @@ pub fn cursor_alert(network: NetworkState, notifications: usize, urgent: usize) 
     }
 }
 
-/// The plugin is optional, so without it this does nothing.
-pub fn alert_lua(alert: CursorAlert) -> String {
-    format!(
-        "if hl.plugin.cursor_alert then hl.plugin.cursor_alert.dispatch('{}') end",
-        alert.as_str()
-    )
-}
-
 struct State {
+    cursor: CursorConfig,
     urgent: RefCell<UrgentWindows>,
     shown: Cell<Option<CursorAlert>>,
 }
 
-/// Colors the cursor by the network, the open notifications and the urgent windows.
+/// Badges the cursor by the network, the open notifications and the urgent windows.
 pub fn init() {
     let Some(hyprland) = Hyprland::instance() else {
         return;
     };
+    let Some(cursor) = Config::read().cursor else {
+        return;
+    };
     let state = Rc::new(State {
+        cursor,
         urgent: RefCell::new(UrgentWindows::new(focused_address())),
         shown: Cell::new(None),
     });
@@ -67,7 +66,7 @@ pub fn init() {
     hyprland.connect_local("event", false, move |args| {
         let event = args.get(1).and_then(|v| v.get::<String>().ok())?;
         let data = args.get(2).and_then(|v| v.get::<String>().ok());
-        // A reload can also reload the plugin, which forgets its color.
+        // A reload can set another cursor theme.
         let reloaded = event == "configreloaded";
         if reloaded {
             events.shown.set(None);
@@ -111,7 +110,8 @@ fn update(state: &State) {
     let Some(hyprland) = Hyprland::instance() else {
         return;
     };
-    match hyprland.eval(&alert_lua(alert)) {
+    let theme = alert.theme(&state.cursor.theme);
+    match hyprland.set_cursor(&theme, state.cursor.size) {
         Ok(()) => state.shown.set(Some(alert)),
         Err(e) => log::warn!("cursor alert: {}", e),
     }

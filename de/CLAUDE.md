@@ -87,7 +87,7 @@ Top-level windows using gtk4-layer-shell:
 - **bar**: Main status bar (one per monitor), contains toggles and system info
 - **on_screen_display**: Volume/brightness overlay notifications
 - **confirmation_dialog**: User confirmation prompts
-- **cursor_alert**: Not a window. Colors the cursor through the cursor-alert Hyprland plugin
+- **cursor_alert**: Not a window. Badges the cursor by switching to the themes from `cursors/make-themes.py` with `hyprctl setcursor`
 
 ### Multi-Monitor Support
 The application creates one bar per monitor and automatically handles monitor hotplug events. Bars are recreated when monitors are added/removed.

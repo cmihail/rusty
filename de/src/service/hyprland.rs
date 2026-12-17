@@ -160,11 +160,11 @@ impl Hyprland {
         }
     }
 
-    /// Runs `lua` as a script. Only a Lua config supports it.
-    pub fn eval(&self, lua: &str) -> Result<(), String> {
-        match run_hyprctl(&["eval", lua])?.trim() {
+    /// Hyprland shows the new theme once the cursor changes shape or is hidden and shown again.
+    pub fn set_cursor(&self, theme: &str, size: u32) -> Result<(), String> {
+        match run_hyprctl(&["setcursor", theme, &size.to_string()])?.trim() {
             "ok" => Ok(()),
-            other => Err(format!("hyprctl rejected the script: {}", other)),
+            other => Err(format!("hyprctl rejected the cursor theme: {}", other)),
         }
     }
 

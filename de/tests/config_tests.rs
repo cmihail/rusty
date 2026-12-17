@@ -354,3 +354,26 @@ fn test_with_dock_monitor_position_removes_the_entry_and_empty_table() {
 
     assert_eq!(updated, "[dock]\nposition = \"left\"\n");
 }
+
+#[test]
+fn test_cursor_config_is_optional_and_has_a_default_size() {
+    let config: ConfigData = toml::from_str("").unwrap();
+    assert!(config.cursor.is_none());
+
+    let config: ConfigData = toml::from_str("[cursor]\ntheme = \"Bibata\"\n").unwrap();
+    let cursor = config.cursor.unwrap();
+    assert_eq!((cursor.theme.as_str(), cursor.size), ("Bibata", 24));
+
+    let config: ConfigData =
+        toml::from_str("[cursor]\ntheme = \"Bibata\"\nsize = 32\n").unwrap();
+    assert_eq!(config.cursor.unwrap().size, 32);
+}
+
+#[test]
+fn test_dock_is_enabled_unless_turned_off() {
+    let enabled = |contents: &str| dock_config(contents).dock.enabled;
+
+    assert!(enabled(""));
+    assert!(enabled("[dock]\npinned = []\n"));
+    assert!(!enabled("[dock]\nenabled = false\n"));
+}

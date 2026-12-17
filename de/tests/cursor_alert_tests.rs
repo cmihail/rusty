@@ -1,5 +1,5 @@
 use rusty_de::service::network::NetworkState;
-use rusty_de::window::cursor_alert::{alert_lua, cursor_alert, CursorAlert};
+use rusty_de::window::cursor_alert::{cursor_alert, CursorAlert};
 
 #[test]
 fn test_cursor_alert_warns_for_any_notification_or_urgent_window() {
@@ -29,9 +29,8 @@ fn test_cursor_alert_does_not_count_an_unknown_network_as_offline() {
 }
 
 #[test]
-fn test_alert_lua_skips_a_missing_plugin() {
-    assert_eq!(
-        alert_lua(CursorAlert::Error),
-        "if hl.plugin.cursor_alert then hl.plugin.cursor_alert.dispatch('error') end"
-    );
+fn test_theme_adds_the_alert_to_the_base_theme() {
+    assert_eq!(CursorAlert::None.theme("Bibata"), "Bibata");
+    assert_eq!(CursorAlert::Warning.theme("Bibata"), "Bibata-warning");
+    assert_eq!(CursorAlert::Error.theme("Bibata"), "Bibata-error");
 }
