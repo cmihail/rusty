@@ -11,7 +11,8 @@ takes Hyprland down.
 
 ## How it works
 
-1. The daemon listens on `$XDG_RUNTIME_DIR/rusty-radial-menu.sock` for `open <monitor> <x> <y>`.
+1. The daemon listens on `$XDG_RUNTIME_DIR/rusty-radial-menu.sock` for `open <monitor> <x> <y>`
+   and `close`.
 2. It shows a full-screen overlay surface on that monitor, dims it, and draws the ring around the point.
 3. On start, and whenever the trigger settings change, it runs
    `hyprctl eval 'hl.plugin.radial_menu.set_trigger(<button_a>, <button_b>, <ms>)'`. The plugin sends `hello` when it

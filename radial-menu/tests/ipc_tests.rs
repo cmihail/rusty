@@ -1,7 +1,7 @@
 use rusty_radial_menu::ipc::{parse, Message};
 
 #[test]
-fn parses_open_and_hello() {
+fn parses_open_close_and_hello() {
     assert_eq!(
         parse(b"open DP-1 812.5 40\n"),
         Some(Message::Open {
@@ -10,6 +10,7 @@ fn parses_open_and_hello() {
             y: 40.0
         })
     );
+    assert_eq!(parse(b"close"), Some(Message::Close));
     assert_eq!(parse(b"hello"), Some(Message::Hello));
 }
 
@@ -21,7 +22,7 @@ fn rejects_malformed_messages() {
         b"open DP-1 x 2",
         b"open DP-1 NaN 2",
         b"hello there",
-        b"close",
+        b"close now",
         b"",
         b"\xff\xfe",
     ] {
