@@ -47,7 +47,7 @@ pub const BUTTON_CHOICES: [(&str, [u32; 2]); 4] = [
     ("Right + Forward", [273, 276]),
     ("Middle + Back", [274, 275]),
 ];
-pub const WINDOW_CHOICES: [u32; 4] = [50, 80, 120, 160];
+pub const WINDOW_CHOICES: [u32; 4] = [80, 120, 160, 240];
 pub const MAX_ACTION_CHOICES: [usize; 4] = [6, 10, 12, 18];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1780,6 +1780,14 @@ impl Menu {
     }
 
     fn draw_search_text(&self, cr: &Context, field: Rect) {
+        let caret_x = if self.query.is_empty() {
+            field.x + 36.0
+        } else {
+            field.x + 39.0 + self.text_width(cr, &self.query, 14.0, false)
+        };
+        set_color(cr, self.style.accent, 1.0);
+        cr.rectangle(caret_x, field.y + 10.0, 2.0, 20.0);
+        let _ = cr.fill();
         if self.query.is_empty() {
             self.draw_text(
                 cr,
@@ -1804,10 +1812,6 @@ impl Menu {
                 TEXT,
                 false,
             );
-            let cw = self.text_width(cr, &self.query, 14.0, false);
-            set_color(cr, self.style.accent, 1.0);
-            cr.rectangle(field.x + 39.0 + cw, field.y + 10.0, 2.0, 20.0);
-            let _ = cr.fill();
         }
     }
 

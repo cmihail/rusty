@@ -1,7 +1,7 @@
 use rusty_radial_menu::apps::DesktopApp;
 use rusty_radial_menu::config::Action;
 use rusty_radial_menu::layout::{Point, Rect};
-use rusty_radial_menu::menu::{Key, Menu, Mode, Style};
+use rusty_radial_menu::menu::{Color, Key, Menu, Mode, Style};
 use rusty_radial_menu::status::{Level, Status};
 use rusty_radial_menu::workspace_layout::{WorkspaceLayout, TOGGLE_EXEC};
 
@@ -202,7 +202,7 @@ fn settings_panel_changes_button_and_window() {
         1200.0,
     );
     assert!(e.save);
-    assert_eq!(m.chord_ms, 160);
+    assert_eq!(m.chord_ms, 240);
 }
 
 fn click_max_choice(m: &mut Menu, i: usize) -> rusty_radial_menu::menu::Effect {
@@ -486,4 +486,32 @@ fn layout_entry_shows_the_layout() {
     assert!(tiling != render_with_layout(TOGGLE_EXEC, Some((1, "scrolling"))));
     assert!(tiling == render_with_layout(TOGGLE_EXEC, Some((2, "dwindle"))));
     assert!(render_with_layout("cmd", None) == render_with_layout("cmd", Some((1, "scrolling"))));
+}
+
+fn render_empty_app_search(accent: Color) -> Vec<u8> {
+    let mut m = Menu::new(Style {
+        accent,
+        ..Style::default()
+    });
+    m.actions = vec![action("Entry", "terminal", "cmd")];
+    m.set_apps(vec![app("t", "Terminal", "utilities-terminal", "alacritty")]);
+    m.open(Point::new(960.0, 540.0), MON, 0.0);
+    m.tick(1000.0);
+    m.click(m.slot_pos(1), 1000.0);
+    m.tick(2000.0);
+    m.click(m.slot_pos(0), 2000.0);
+    m.tick(3000.0);
+    assert_eq!(m.mode(), Mode::Apps);
+    let mut surf = cairo::ImageSurface::create(cairo::Format::ARgb32, 1920, 1080).unwrap();
+    let cr = cairo::Context::new(&surf).unwrap();
+    m.draw(&cr, 1.0);
+    drop(cr);
+    let pixels = surf.data().unwrap().to_vec();
+    pixels
+}
+
+#[test]
+fn empty_app_search_shows_the_caret() {
+    let blue = Color::rgba(0.1, 0.2, 0.9, 1.0);
+    assert!(render_empty_app_search(Style::default().accent) != render_empty_app_search(blue));
 }
