@@ -535,17 +535,6 @@ fn open_menu(state: &Shared, connector: &str, x: f64, y: f64) {
     ensure_ticking(state);
 }
 
-fn close_menu(state: &Shared) {
-    {
-        let mut d = state.borrow_mut();
-        let Some(menu) = d.menu.as_mut().filter(|m| m.visible()) else {
-            return;
-        };
-        menu.close(now_ms(), None);
-    }
-    ensure_ticking(state);
-}
-
 /// Asks rusty-de how many notifications it holds and redraws the menu with that badge. The
 /// call is async so a busy or missing rusty-de never delays the menu, which shows no badge then.
 fn fetch_notification_count(state: &Shared) {
@@ -635,7 +624,6 @@ fn handle(state: &Shared, msg: Message) {
             fetch_statuses(state);
             fetch_workspace_layout(state);
         }
-        Message::Close => close_menu(state),
         Message::Hello => push_trigger(&state.borrow().config),
     }
 }
