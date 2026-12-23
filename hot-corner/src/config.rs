@@ -7,7 +7,58 @@ use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HintStyle {
+    #[default]
+    None,
+    Ripple,
+}
+
+impl HintStyle {
+    pub fn from_config(value: Option<&str>) -> Self {
+        match value {
+            None | Some("none") => HintStyle::None,
+            Some("ripple") => HintStyle::Ripple,
+            Some(other) => {
+                eprintln!(
+                    "Unknown hint \"{}\" in hot-corner.toml, expected none or ripple",
+                    other
+                );
+                HintStyle::None
+            }
+        }
+    }
+}
+
+pub const MAX_HINT_SIZE: u32 = 96;
+
+pub type Rgb = (f64, f64, f64);
+
+pub fn rgb(c: &gtk4::gdk::RGBA) -> Rgb {
+    (c.red() as f64, c.green() as f64, c.blue() as f64)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum HintColor {
+    Fixed(Rgb),
+    Theme(String),
+}
+
+pub fn parse_hint_color(value: Option<&str>) -> Option<HintColor> {
+    let value = value?;
+    if let Some(name) = value.strip_prefix('@') {
+        return Some(HintColor::Theme(name.to_string()));
+    }
+    match gtk4::gdk::RGBA::parse(value) {
+        Ok(c) => Some(HintColor::Fixed(rgb(&c))),
+        Err(e) => {
+            eprintln!("Invalid hint_color \"{}\" in hot-corner.toml: {}", value, e);
+            None
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize, Clone)]
 pub struct ConfigData {
     pub top_left_corner_command: Option<String>,
     pub top_left_corner_on_all_monitors: Option<bool>,
@@ -18,6 +69,9 @@ pub struct ConfigData {
     pub bottom_right_corner_command: Option<String>,
     pub bottom_right_corner_on_all_monitors: Option<bool>,
     pub trigger_delay_ms: Option<u32>,
+    pub hint: Option<String>,
+    pub hint_color: Option<String>,
+    pub hint_size: Option<u32>,
 }
 
 glib::wrapper! {
@@ -88,97 +142,113 @@ impl Config {
         self.imp().trigger_delay_ms.borrow().unwrap_or(1000)
     }
 
+    pub fn hint(&self) -> HintStyle {
+        self.imp().hint.get()
+    }
+
+    pub fn hint_color(&self) -> Option<HintColor> {
+        self.imp().hint_color.borrow().clone()
+    }
+
+    pub fn hint_size(&self) -> u32 {
+        self.imp()
+            .hint_size
+            .get()
+            .unwrap_or(MAX_HINT_SIZE)
+            .min(MAX_HINT_SIZE)
+    }
+
     pub fn reload(&self) {
-        let config_path = Self::config_path();
+        let config = fs::read_to_string(Self::config_path())
+            .ok()
+            .and_then(|contents| toml::from_str::<ConfigData>(&contents).ok())
+            .unwrap_or_default();
+        let imp = self.imp();
 
-        let (
-            new_top_left_cmd_val,
-            new_top_left_on_all,
-            new_top_right_cmd,
-            new_top_right_on_all,
-            new_bottom_left_cmd,
-            new_bottom_left_on_all,
-            new_bottom_right_cmd,
-            new_bottom_right_on_all,
-            new_trigger_delay,
-        ) = if let Ok(contents) = fs::read_to_string(&config_path) {
-            if let Ok(config) = toml::from_str::<ConfigData>(&contents) {
-                (
-                    config.top_left_corner_command,
-                    config.top_left_corner_on_all_monitors,
-                    config.top_right_corner_command,
-                    config.top_right_corner_on_all_monitors,
-                    config.bottom_left_corner_command,
-                    config.bottom_left_corner_on_all_monitors,
-                    config.bottom_right_corner_command,
-                    config.bottom_right_corner_on_all_monitors,
-                    config.trigger_delay_ms,
-                )
-            } else {
-                (None, None, None, None, None, None, None, None, None)
-            }
-        } else {
-            (None, None, None, None, None, None, None, None, None)
-        };
+        imp.hint.set(HintStyle::from_config(config.hint.as_deref()));
+        *imp.hint_color.borrow_mut() = parse_hint_color(config.hint_color.as_deref());
+        imp.hint_size.set(config.hint_size);
 
-        let old_top_left_cmd = self.imp().top_left_corner_command.borrow().clone();
-        if old_top_left_cmd != new_top_left_cmd_val {
-            *self.imp().top_left_corner_command.borrow_mut() = new_top_left_cmd_val;
-            self.notify("top-left-corner-command");
+        self.update_corners(&config);
+        self.update_or_default(
+            &imp.trigger_delay_ms,
+            config.trigger_delay_ms,
+            1000,
+            "trigger-delay-ms",
+        );
+    }
+
+    fn update_corners(&self, config: &ConfigData) {
+        let imp = self.imp();
+        self.update_command(
+            &imp.top_left_corner_command,
+            &config.top_left_corner_command,
+            "top-left-corner-command",
+        );
+        self.update_or_default(
+            &imp.top_left_corner_on_all_monitors,
+            config.top_left_corner_on_all_monitors,
+            false,
+            "top-left-corner-on-all-monitors",
+        );
+        self.update_command(
+            &imp.top_right_corner_command,
+            &config.top_right_corner_command,
+            "top-right-corner-command",
+        );
+        self.update_or_default(
+            &imp.top_right_corner_on_all_monitors,
+            config.top_right_corner_on_all_monitors,
+            false,
+            "top-right-corner-on-all-monitors",
+        );
+        self.update_command(
+            &imp.bottom_left_corner_command,
+            &config.bottom_left_corner_command,
+            "bottom-left-corner-command",
+        );
+        self.update_or_default(
+            &imp.bottom_left_corner_on_all_monitors,
+            config.bottom_left_corner_on_all_monitors,
+            false,
+            "bottom-left-corner-on-all-monitors",
+        );
+        self.update_command(
+            &imp.bottom_right_corner_command,
+            &config.bottom_right_corner_command,
+            "bottom-right-corner-command",
+        );
+        self.update_or_default(
+            &imp.bottom_right_corner_on_all_monitors,
+            config.bottom_right_corner_on_all_monitors,
+            false,
+            "bottom-right-corner-on-all-monitors",
+        );
+    }
+
+    fn update_command(
+        &self,
+        field: &RefCell<Option<String>>,
+        new: &Option<String>,
+        property: &str,
+    ) {
+        if *field.borrow() != *new {
+            field.replace(new.clone());
+            self.notify(property);
         }
+    }
 
-        let old_top_left_on_all = self.top_left_corner_on_all_monitors();
-        let new_top_left_on_all_value = new_top_left_on_all.unwrap_or(false);
-        if old_top_left_on_all != new_top_left_on_all_value {
-            *self.imp().top_left_corner_on_all_monitors.borrow_mut() = new_top_left_on_all;
-            self.notify("top-left-corner-on-all-monitors");
-        }
-
-        let old_top_right_cmd = self.top_right_corner_command();
-        if old_top_right_cmd != new_top_right_cmd {
-            *self.imp().top_right_corner_command.borrow_mut() = new_top_right_cmd;
-            self.notify("top-right-corner-command");
-        }
-
-        let old_top_right_on_all = self.top_right_corner_on_all_monitors();
-        let new_top_right_on_all_value = new_top_right_on_all.unwrap_or(false);
-        if old_top_right_on_all != new_top_right_on_all_value {
-            *self.imp().top_right_corner_on_all_monitors.borrow_mut() = new_top_right_on_all;
-            self.notify("top-right-corner-on-all-monitors");
-        }
-
-        let old_bottom_left_cmd = self.bottom_left_corner_command();
-        if old_bottom_left_cmd != new_bottom_left_cmd {
-            *self.imp().bottom_left_corner_command.borrow_mut() = new_bottom_left_cmd;
-            self.notify("bottom-left-corner-command");
-        }
-
-        let old_bottom_left_on_all = self.bottom_left_corner_on_all_monitors();
-        let new_bottom_left_on_all_value = new_bottom_left_on_all.unwrap_or(false);
-        if old_bottom_left_on_all != new_bottom_left_on_all_value {
-            *self.imp().bottom_left_corner_on_all_monitors.borrow_mut() = new_bottom_left_on_all;
-            self.notify("bottom-left-corner-on-all-monitors");
-        }
-
-        let old_bottom_right_cmd = self.bottom_right_corner_command();
-        if old_bottom_right_cmd != new_bottom_right_cmd {
-            *self.imp().bottom_right_corner_command.borrow_mut() = new_bottom_right_cmd;
-            self.notify("bottom-right-corner-command");
-        }
-
-        let old_bottom_right_on_all = self.bottom_right_corner_on_all_monitors();
-        let new_bottom_right_on_all_value = new_bottom_right_on_all.unwrap_or(false);
-        if old_bottom_right_on_all != new_bottom_right_on_all_value {
-            *self.imp().bottom_right_corner_on_all_monitors.borrow_mut() =
-                new_bottom_right_on_all;
-            self.notify("bottom-right-corner-on-all-monitors");
-        }
-
-        let old_trigger_delay = self.trigger_delay_ms();
-        let new_trigger_delay_value = new_trigger_delay.unwrap_or(1000);
-        if old_trigger_delay != new_trigger_delay_value {
-            *self.imp().trigger_delay_ms.borrow_mut() = new_trigger_delay;
-            self.notify("trigger-delay-ms");
+    fn update_or_default<T: Copy + PartialEq>(
+        &self,
+        field: &RefCell<Option<T>>,
+        new: Option<T>,
+        default: T,
+        property: &str,
+    ) {
+        let old = *field.borrow();
+        if old.unwrap_or(default) != new.unwrap_or(default) {
+            field.replace(new);
+            self.notify(property);
         }
     }
 
@@ -193,7 +263,7 @@ mod imp {
     use glib::prelude::ToValue;
     use glib::subclass::prelude::*;
     use glib::{ParamSpec, ParamSpecBuilderExt, Value};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::sync::OnceLock;
 
     pub struct Config {
@@ -206,6 +276,9 @@ mod imp {
         pub bottom_right_corner_command: RefCell<Option<String>>,
         pub bottom_right_corner_on_all_monitors: RefCell<Option<bool>>,
         pub trigger_delay_ms: RefCell<Option<u32>>,
+        pub hint: Cell<HintStyle>,
+        pub hint_color: RefCell<Option<HintColor>>,
+        pub hint_size: Cell<Option<u32>>,
     }
 
     impl Default for Config {
@@ -220,6 +293,9 @@ mod imp {
                 bottom_right_corner_command: RefCell::new(None),
                 bottom_right_corner_on_all_monitors: RefCell::new(None),
                 trigger_delay_ms: RefCell::new(None),
+                hint: Cell::new(HintStyle::None),
+                hint_color: RefCell::new(None),
+                hint_size: Cell::new(None),
             }
         }
     }
@@ -253,6 +329,10 @@ mod imp {
                     *self.bottom_right_corner_on_all_monitors.borrow_mut() =
                         config.bottom_right_corner_on_all_monitors;
                     *self.trigger_delay_ms.borrow_mut() = config.trigger_delay_ms;
+                    self.hint
+                        .set(HintStyle::from_config(config.hint.as_deref()));
+                    *self.hint_color.borrow_mut() = parse_hint_color(config.hint_color.as_deref());
+                    self.hint_size.set(config.hint_size);
                 }
             }
         }

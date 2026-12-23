@@ -2,8 +2,9 @@ use glib::clone;
 use gtk4::prelude::*;
 use gtk4::{Application, ApplicationWindow, EventControllerMotion, Label};
 use gtk4_layer_shell::{Edge, Layer, LayerShell};
-use std::cell::Cell;
-use std::rc::Rc;
+
+use super::hint::Hint;
+use super::pending_trigger::PendingTrigger;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CornerType {
@@ -17,6 +18,7 @@ pub struct HotCorner {
     _window: ApplicationWindow,
     _connector: String,
     _corner_type: CornerType,
+    hint: Hint,
 }
 
 impl HotCorner {
@@ -34,90 +36,14 @@ impl HotCorner {
             .map(|s| s.to_string())
             .unwrap_or_else(|| "unknown".to_string());
 
-        let window = ApplicationWindow::builder()
-            .application(app)
-            .decorated(false)
-            .build();
-
-        window.init_layer_shell();
-        // Use Overlay layer to ensure hot corners are above all other windows
-        // Layer order from bottom to top: Background, Bottom, Top, Overlay
-        window.set_layer(Layer::Overlay);
-        window.set_monitor(Some(monitor));
-
-        // Set vertical and horizontal anchors based on corner type
-        let namespace = match corner_type {
-            CornerType::TopLeft => {
-                window.set_anchor(Edge::Top, true);
-                window.set_anchor(Edge::Left, true);
-                "HotCornerTopLeft"
-            }
-            CornerType::TopRight => {
-                window.set_anchor(Edge::Top, true);
-                window.set_anchor(Edge::Right, true);
-                "HotCornerTopRight"
-            }
-            CornerType::BottomLeft => {
-                window.set_anchor(Edge::Bottom, true);
-                window.set_anchor(Edge::Left, true);
-                "HotCornerBottomLeft"
-            }
-            CornerType::BottomRight => {
-                window.set_anchor(Edge::Bottom, true);
-                window.set_anchor(Edge::Right, true);
-                "HotCornerBottomRight"
-            }
-        };
-
-        window.set_namespace(Some(namespace));
-        window.add_css_class("HotCorner");
-        window.set_keyboard_mode(gtk4_layer_shell::KeyboardMode::None);
+        let window = create_window(app, monitor, corner_type);
 
         // Create invisible label with 4px width
         let label = Label::builder().label(".").width_request(4).build();
         label.add_css_class("Invisible");
 
-        let open_expo = Rc::new(Cell::new(false));
-
-        let motion_controller = EventControllerMotion::new();
-
-        // On mouse enter
-        motion_controller.connect_enter(clone!(
-            #[strong]
-            open_expo,
-            #[strong]
-            connector,
-            move |_, _, _| {
-                open_expo.set(true);
-
-                let open_expo_clone = open_expo.clone();
-                let connector_clone = connector.clone();
-                let corner_type_clone = corner_type; // Copy the corner_type
-                let config = crate::config::Config::instance();
-                let delay_ms = config.trigger_delay_ms();
-                glib::timeout_add_local_once(
-                    std::time::Duration::from_millis(delay_ms as u64),
-                    move || {
-                        if !open_expo_clone.get() {
-                            return;
-                        }
-
-                        trigger_action(&connector_clone, corner_type_clone);
-                    },
-                );
-            }
-        ));
-
-        // On mouse leave
-        motion_controller.connect_leave(clone!(
-            #[strong]
-            open_expo,
-            move |_| {
-                open_expo.set(false);
-            }
-        ));
-
-        window.add_controller(motion_controller);
+        let hint = Hint::new(app, monitor, corner_type);
+        window.add_controller(create_motion_controller(&connector, corner_type, &hint));
         window.set_child(Some(&label));
 
         // Realize the window to ensure widget hierarchy is fully initialized
@@ -130,6 +56,7 @@ impl HotCorner {
             _window: window,
             _connector: connector,
             _corner_type: corner_type,
+            hint,
         }
     }
 }
@@ -139,10 +66,104 @@ impl Drop for HotCorner {
         // Hide and close the window before dropping
         self._window.set_visible(false);
         self._window.close();
+        self.hint.close();
     }
 }
 
-fn trigger_action(monitor_connector: &str, corner_type: CornerType) {
+fn create_window(
+    app: &Application,
+    monitor: &gtk4::gdk::Monitor,
+    corner_type: CornerType,
+) -> ApplicationWindow {
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .decorated(false)
+        .build();
+
+    window.init_layer_shell();
+    // Use Overlay layer to ensure hot corners are above all other windows
+    // Layer order from bottom to top: Background, Bottom, Top, Overlay
+    window.set_layer(Layer::Overlay);
+    window.set_monitor(Some(monitor));
+
+    // Set vertical and horizontal anchors based on corner type
+    let namespace = match corner_type {
+        CornerType::TopLeft => {
+            window.set_anchor(Edge::Top, true);
+            window.set_anchor(Edge::Left, true);
+            "HotCornerTopLeft"
+        }
+        CornerType::TopRight => {
+            window.set_anchor(Edge::Top, true);
+            window.set_anchor(Edge::Right, true);
+            "HotCornerTopRight"
+        }
+        CornerType::BottomLeft => {
+            window.set_anchor(Edge::Bottom, true);
+            window.set_anchor(Edge::Left, true);
+            "HotCornerBottomLeft"
+        }
+        CornerType::BottomRight => {
+            window.set_anchor(Edge::Bottom, true);
+            window.set_anchor(Edge::Right, true);
+            "HotCornerBottomRight"
+        }
+    };
+
+    window.set_namespace(Some(namespace));
+    window.add_css_class("HotCorner");
+    window.set_keyboard_mode(gtk4_layer_shell::KeyboardMode::None);
+
+    window
+}
+
+fn create_motion_controller(
+    connector: &str,
+    corner_type: CornerType,
+    hint: &Hint,
+) -> EventControllerMotion {
+    let pending_trigger = PendingTrigger::default();
+    let motion_controller = EventControllerMotion::new();
+
+    // On mouse enter
+    motion_controller.connect_enter(clone!(
+        #[strong]
+        pending_trigger,
+        #[to_owned]
+        connector,
+        #[strong]
+        hint,
+        move |_, _, _| {
+            let delay_ms = crate::config::Config::instance().trigger_delay_ms();
+            let delay = std::time::Duration::from_millis(delay_ms as u64);
+            hint.start(delay);
+
+            let connector = connector.clone();
+            let hint = hint.clone();
+            pending_trigger.arm(delay, move || {
+                if trigger_action(&connector, corner_type) {
+                    hint.fire();
+                } else {
+                    hint.cancel();
+                }
+            });
+        }
+    ));
+
+    // On mouse leave
+    motion_controller.connect_leave(clone!(
+        #[strong]
+        hint,
+        move |_| {
+            pending_trigger.cancel();
+            hint.cancel();
+        }
+    ));
+
+    motion_controller
+}
+
+fn trigger_action(monitor_connector: &str, corner_type: CornerType) -> bool {
     let focused_monitor = get_focused_monitor();
 
     // Only trigger action if the mouse is on the focused monitor
@@ -158,9 +179,12 @@ fn trigger_action(monitor_connector: &str, corner_type: CornerType) {
 
             if let Some(cmd) = command {
                 execute_command(&cmd);
+                return true;
             }
         }
     }
+
+    false
 }
 
 fn get_focused_monitor() -> Option<String> {

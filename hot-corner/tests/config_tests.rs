@@ -1,4 +1,4 @@
-use rusty_hot_corner::config::{Config, ConfigData};
+use rusty_hot_corner::config::{parse_hint_color, Config, ConfigData, HintColor, HintStyle};
 
 #[test]
 fn test_config_parse_from_toml() {
@@ -370,4 +370,36 @@ bottom_right_corner_command = "notify-send 'Bottom right!'"
         config.bottom_right_corner_command,
         Some("notify-send 'Bottom right!'".to_string())
     );
+}
+
+#[test]
+fn test_config_hint() {
+    let config: ConfigData = toml::from_str("hint = \"ripple\"").unwrap();
+    assert_eq!(
+        HintStyle::from_config(config.hint.as_deref()),
+        HintStyle::Ripple
+    );
+    assert_eq!(HintStyle::from_config(None), HintStyle::None);
+    assert_eq!(HintStyle::from_config(Some("sparkles")), HintStyle::None);
+}
+
+#[test]
+fn test_config_hint_color() {
+    let config: ConfigData = toml::from_str("hint_color = \"#ff0000\"").unwrap();
+    assert_eq!(
+        parse_hint_color(config.hint_color.as_deref()),
+        Some(HintColor::Fixed((1.0, 0.0, 0.0)))
+    );
+    assert_eq!(
+        parse_hint_color(Some("@warning_color")),
+        Some(HintColor::Theme("warning_color".to_string()))
+    );
+    assert_eq!(parse_hint_color(None), None);
+    assert_eq!(parse_hint_color(Some("not a color")), None);
+}
+
+#[test]
+fn test_config_hint_size() {
+    let config: ConfigData = toml::from_str("hint_size = 48").unwrap();
+    assert_eq!(config.hint_size, Some(48));
 }

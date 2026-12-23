@@ -7,6 +7,7 @@ A hot corner application written in Rust using GTK4 and gtk4-layer-shell, design
 - Hot corner activation at all four corners (top-left, top-right, bottom-left, bottom-right)
 - Independent command configuration for each corner
 - Configurable trigger delay (default 1000ms)
+- Optional animated hint while the pointer waits in a corner
 - Per-corner multi-monitor support (all monitors or edge monitors only)
 - Only triggers on focused monitor to prevent multi-monitor issues
 - Automatic monitor hotplug support
@@ -91,6 +92,9 @@ Control whether hot corners appear on all monitors or only on edge monitors:
 #### Global Settings
 
 - **trigger_delay_ms**: Delay in milliseconds before triggering the command after hovering (default: `1000`)
+- **hint**: Animation shown in the corner during the delay: `"ripple"` or `"none"` (default: `"none"`)
+- **hint_color**: Color of the hint, as a CSS color such as `"#35c5f0"` or a GTK theme color such as `"@warning_color"` (default: the GTK theme's selection color)
+- **hint_size**: Size of the hint in pixels, up to `96` (default: `96`)
 
 ### Example Configurations
 

@@ -1,3 +1,7 @@
 .Invisible {
   font-size: 1px;
 }
+
+window.HotCornerHint {
+  background-color: transparent;
+}
