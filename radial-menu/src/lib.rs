@@ -10,5 +10,6 @@ pub mod notifications;
 pub mod presets;
 pub mod search_path;
 pub mod status;
+pub mod trigger;
 pub mod windows;
 pub mod workspace_layout;

@@ -1,6 +1,8 @@
-//! The count badge on the entry that opens rusty-de's notifications panel.
+//! Opening rusty-de's notifications panel, and the count badge on the entry that does.
 
 use std::path::Path;
+
+pub const TOGGLE_COMMAND: &str = "rusty-de --toggle-notifications";
 
 /// Whether `exec` toggles rusty-de's notifications panel, by name or by path.
 pub fn opens_notifications(exec: &str) -> bool {

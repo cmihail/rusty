@@ -17,6 +17,7 @@ use crate::presets::{
     builtin_icon, installed, launcher_preset, status_presets, system_presets, Preset,
 };
 use crate::status::{status_id, Level, Status};
+use crate::trigger::{other_chord, BUTTON_CHOICES};
 use crate::workspace_layout::{WorkspaceLayout, TOGGLE_EXEC};
 
 const OPEN_MS: f64 = 260.0;
@@ -39,12 +40,10 @@ const APP_ROWS: usize = 4;
 const DRAG_THRESHOLD: f64 = 6.0;
 /// Larger outside edit mode, so a click whose hand drifts still runs the entry.
 const MAIN_DRAG_THRESHOLD: f64 = 15.0;
-const SETTINGS_PANEL_H: f64 = 316.0;
+const SETTINGS_PANEL_H: f64 = 354.0;
 
-pub const BUTTON_CHOICES: [(&str, [u32; 2]); 2] = [
-    ("Right + Middle", [273, 274]),
-    ("Left + Middle", [272, 274]),
-];
+/// panel_hover of the notifications chord switch.
+const NOTIFICATIONS_OPTION: usize = 9;
 pub const WINDOW_CHOICES: [u32; 4] = [80, 120, 160, 240];
 pub const MAX_ACTION_CHOICES: [usize; 4] = [6, 10, 12, 18];
 
@@ -274,6 +273,7 @@ pub struct Menu {
     pub actions: Vec<Action>,
     pub trigger_buttons: [u32; 2],
     pub chord_ms: u32,
+    pub notifications_chord: bool,
     pub max_actions: usize,
     /// Shown as a badge on the entry that opens the notifications panel.
     pub notification_count: u32,
@@ -313,7 +313,8 @@ pub struct Menu {
     query: String,
     app_scroll: usize,
     app_hover: AppHover,
-    /// Settings panel option under the pointer: 0..2 buttons, 10..14 windows, 20..24 max entries.
+    /// Settings panel option under the pointer: 0..2 buttons, 9 notifications chord,
+    /// 10..14 windows, 20..24 max entries.
     panel_hover: Option<usize>,
     drag: Option<Drag>,
 }
@@ -325,6 +326,7 @@ impl Menu {
             actions: Vec::new(),
             trigger_buttons: [273, 274],
             chord_ms: 80,
+            notifications_chord: false,
             max_actions: 10,
             notification_count: 0,
             workspace_layout: None,
@@ -715,6 +717,9 @@ impl Menu {
                     panel_hover = Some(i);
                 }
             }
+            if self.settings_notifications_rect().contains(p) {
+                panel_hover = Some(NOTIFICATIONS_OPTION);
+            }
             for i in 0..4 {
                 if self.settings_window_rect(i).contains(p) {
                     panel_hover = Some(10 + i);
@@ -791,7 +796,9 @@ impl Menu {
     }
 
     fn pick_setting(&mut self, h: usize) -> Effect {
-        if h < 10 {
+        if h == NOTIFICATIONS_OPTION {
+            self.notifications_chord = !self.notifications_chord;
+        } else if h < 10 {
             self.trigger_buttons = BUTTON_CHOICES[h].1;
         } else if h < 20 {
             self.chord_ms = WINDOW_CHOICES[h - 10];
@@ -1099,10 +1106,15 @@ impl Menu {
         )
     }
 
+    fn settings_notifications_rect(&self) -> Rect {
+        let p = self.settings_panel();
+        Rect::new(p.x + 18.0, p.y + 112.0, PANEL_W - 36.0, 32.0)
+    }
+
     fn settings_window_rect(&self, i: usize) -> Rect {
         let p = self.settings_panel();
         let w = (PANEL_W - 36.0 - 18.0) / 4.0;
-        Rect::new(p.x + 18.0 + i as f64 * (w + 6.0), p.y + 146.0, w, 32.0)
+        Rect::new(p.x + 18.0 + i as f64 * (w + 6.0), p.y + 184.0, w, 32.0)
     }
 
     fn settings_max_rect(&self, i: usize) -> Rect {
@@ -1620,16 +1632,8 @@ impl Menu {
             false,
         );
         self.draw_settings_label(cr, p, 52.0, "Trigger (press both buttons)");
-        for (i, (label, codes)) in BUTTON_CHOICES.iter().enumerate() {
-            self.draw_settings_option(
-                cr,
-                self.settings_button_rect(i),
-                *codes == self.trigger_buttons,
-                self.panel_hover == Some(i),
-                label,
-            );
-        }
-        self.draw_settings_label(cr, p, 124.0, "Chord window (ms)");
+        self.draw_trigger_choices(cr);
+        self.draw_settings_label(cr, p, 162.0, "Chord window (ms)");
         for (i, ms) in WINDOW_CHOICES.iter().enumerate() {
             self.draw_settings_option(
                 cr,
@@ -1639,10 +1643,30 @@ impl Menu {
                 &ms.to_string(),
             );
         }
-        self.draw_settings_label(cr, p, 192.0, "Max entries");
+        self.draw_settings_label(cr, p, 230.0, "Max entries");
         self.draw_max_action_choices(cr);
-        self.draw_settings_label(cr, p, 260.0, "Click an entry on the ring to remove it.");
-        self.draw_settings_label(cr, p, 278.0, "Drag an entry to move it.");
+        self.draw_settings_label(cr, p, 298.0, "Click an entry on the ring to remove it.");
+        self.draw_settings_label(cr, p, 316.0, "Drag an entry to move it.");
+    }
+
+    fn draw_trigger_choices(&self, cr: &Context) {
+        for (i, (label, codes)) in BUTTON_CHOICES.iter().enumerate() {
+            self.draw_settings_option(
+                cr,
+                self.settings_button_rect(i),
+                *codes == self.trigger_buttons,
+                self.panel_hover == Some(i),
+                label,
+            );
+        }
+        let (label, _) = other_chord(self.trigger_buttons);
+        self.draw_settings_option(
+            cr,
+            self.settings_notifications_rect(),
+            self.notifications_chord,
+            self.panel_hover == Some(NOTIFICATIONS_OPTION),
+            &format!("{label} opens notifications"),
+        );
     }
 
     fn draw_max_action_choices(&self, cr: &Context) {

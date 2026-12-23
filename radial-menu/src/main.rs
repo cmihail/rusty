@@ -20,9 +20,10 @@ use rusty_radial_menu::ipc::{self, Message};
 use rusty_radial_menu::launch;
 use rusty_radial_menu::layout::{Point, Rect, MAX_SLOTS};
 use rusty_radial_menu::menu::{Color, Effect, Key, Menu, Style};
-use rusty_radial_menu::notifications::opens_notifications;
+use rusty_radial_menu::notifications::{opens_notifications, TOGGLE_COMMAND};
 use rusty_radial_menu::search_path;
 use rusty_radial_menu::status::{self, StatusEntry};
+use rusty_radial_menu::trigger::set_trigger_call;
 use rusty_radial_menu::windows;
 use rusty_radial_menu::workspace_layout;
 
@@ -104,11 +105,7 @@ fn spawn_shell(cmd: &str) {
 
 /// Tells the plugin which buttons and window to use. It keeps them until it is unloaded.
 fn push_trigger(config: &Config) {
-    let [a, b] = config.trigger_buttons;
-    let lua = format!(
-        "hl.plugin.radial_menu.set_trigger({a}, {b}, {})",
-        config.chord_ms
-    );
+    let lua = set_trigger_call(config);
     let child = hyprland::target_live(&mut Command::new("hyprctl"))
         .args(["eval", &lua])
         .stdin(Stdio::null())
@@ -161,8 +158,7 @@ impl Daemon {
                     ));
                     c.actions.truncate(c.max_actions);
                 }
-                let trigger_changed = c.trigger_buttons != self.config.trigger_buttons
-                    || c.chord_ms != self.config.chord_ms;
+                let trigger_changed = set_trigger_call(&c) != set_trigger_call(&self.config);
                 self.config = c;
                 self.config_mtime = current;
                 if trigger_changed {
@@ -197,11 +193,11 @@ impl Daemon {
 
     fn save(&mut self, edit_command: bool) {
         let Some(menu) = &self.menu else { return };
-        let trigger_changed = menu.trigger_buttons != self.config.trigger_buttons
-            || menu.chord_ms != self.config.chord_ms;
+        let old_trigger = set_trigger_call(&self.config);
         self.config.actions = menu.actions.clone();
         self.config.trigger_buttons = menu.trigger_buttons;
         self.config.chord_ms = menu.chord_ms;
+        self.config.notifications_chord = menu.notifications_chord;
         self.config.max_actions = menu.max_actions;
 
         let content = match config::serialize(&self.config) {
@@ -212,7 +208,7 @@ impl Daemon {
             return notify(&format!("cannot write {}: {e}", self.config_path.display()));
         }
         self.config_mtime = mtime(&self.config_path);
-        if trigger_changed {
+        if set_trigger_call(&self.config) != old_trigger {
             push_trigger(&self.config);
         }
         if edit_command {
@@ -515,14 +511,13 @@ fn open_menu(state: &Shared, connector: &str, x: f64, y: f64) {
 
     let geometry = monitor.geometry();
     let mut d = state.borrow_mut();
-    let actions = d.config.actions.clone();
-    let (buttons, window_ms) = (d.config.trigger_buttons, d.config.chord_ms);
-    let max_actions = d.config.max_actions;
+    let config = d.config.clone();
     let menu = d.menu.as_mut().expect("menu was created above");
-    menu.actions = actions;
-    menu.max_actions = max_actions;
-    menu.trigger_buttons = buttons;
-    menu.chord_ms = window_ms;
+    menu.actions = config.actions;
+    menu.max_actions = config.max_actions;
+    menu.trigger_buttons = config.trigger_buttons;
+    menu.chord_ms = config.chord_ms;
+    menu.notifications_chord = config.notifications_chord;
     menu.open(
         Point::new(x, y),
         Rect::new(0.0, 0.0, geometry.width() as f64, geometry.height() as f64),
@@ -616,6 +611,16 @@ fn call_rusty_de<T: glib::variant::FromVariant + 'static>(
     );
 }
 
+fn close_menu(state: &Shared) {
+    if let Some(menu) = state.borrow_mut().menu.as_mut() {
+        if !menu.visible() || menu.closing() {
+            return;
+        }
+        menu.close(now_ms(), None);
+    }
+    ensure_ticking(state);
+}
+
 fn handle(state: &Shared, msg: Message) {
     match msg {
         Message::Open { monitor, x, y } => {
@@ -623,6 +628,10 @@ fn handle(state: &Shared, msg: Message) {
             fetch_notification_count(state);
             fetch_statuses(state);
             fetch_workspace_layout(state);
+        }
+        Message::Notifications => {
+            close_menu(state);
+            spawn_shell(TOGGLE_COMMAND);
         }
         Message::Hello => push_trigger(&state.borrow().config),
     }

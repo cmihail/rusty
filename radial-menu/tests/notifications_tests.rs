@@ -1,8 +1,8 @@
-use rusty_radial_menu::notifications::{badge_text, opens_notifications};
+use rusty_radial_menu::notifications::{badge_text, opens_notifications, TOGGLE_COMMAND};
 
 #[test]
 fn recognizes_the_notifications_command() {
-    assert!(opens_notifications("rusty-de --toggle-notifications"));
+    assert!(opens_notifications(TOGGLE_COMMAND));
     assert!(opens_notifications(
         "  /home/u/.nix-profile/bin/rusty-de --toggle-notifications"
     ));

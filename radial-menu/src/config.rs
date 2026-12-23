@@ -25,6 +25,8 @@ pub struct Config {
     pub trigger_buttons: [u32; 2],
     /// Longest gap between the two presses.
     pub chord_ms: u32,
+    /// Whether the chord the menu does not use opens the notifications panel.
+    pub notifications_chord: bool,
     /// Most entries on the ring, at most layout::MAX_SLOTS.
     pub max_actions: usize,
     /// "#RRGGBB", or empty for the GTK theme's selection color.
@@ -42,6 +44,7 @@ impl Default for Config {
         Self {
             trigger_buttons: [273, 274],
             chord_ms: 80,
+            notifications_chord: false,
             max_actions: 10,
             accent: String::new(),
             font: "Sans".into(),

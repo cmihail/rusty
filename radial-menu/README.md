@@ -14,15 +14,17 @@ takes Hyprland down.
 1. The daemon listens on `$XDG_RUNTIME_DIR/rusty-radial-menu.sock` for `open <monitor> <x> <y>`.
 2. It shows a full-screen overlay surface on that monitor, dims it, and draws the ring around the point.
 3. On start, and whenever the trigger settings change, it runs
-   `hyprctl eval 'hl.plugin.radial_menu.set_trigger(<button_a>, <button_b>, <ms>)'`. The plugin sends `hello` when it
+   `hyprctl eval 'hl.plugin.radial_menu.set_trigger(<button_a>, <button_b>, <ms>[, <notif_a>, <notif_b>])'`. The plugin sends `hello` when it
    loads, and the daemon answers the same way.
+4. With `notifications_chord` on, the chord the menu does not use sends `notifications`, and the daemon runs
+   `rusty-de --toggle-notifications` without showing the menu.
 
 ## Using the menu
 
 - **Entries**: click one (or anywhere on its ring in its direction) to run it, or drag it to move it.
   Hovering outside the menu highlights nothing, and a click there closes it. Up to `max_actions`
   entries (10 by default) are shown: the first 6 on an inner ring, the rest on an outer ring.
-- **Center button**: opens edit mode with a settings panel (trigger buttons, chord window, max entries).
+- **Center button**: opens edit mode with a settings panel (trigger buttons, notifications chord, chord window, max entries).
   Click an entry to remove it, or drag it to move it. Click the center again when
   done.
 - **+**: shown while there are fewer than `max_actions` entries. It offers:
@@ -51,6 +53,7 @@ takes Hyprland down.
 ```toml
 trigger_buttons = [273, 274]  # evdev codes: 272 left, 273 right, 274 middle
 chord_ms = 80                 # longest gap between the two presses
+notifications_chord = false   # true: the other of right + middle and left + middle opens notifications
 max_actions = 10              # most entries in the menu, 1 to 18
 accent = ""                   # empty: the GTK theme's selection color, as the bar uses; or "#RRGGBB"
 font = "Ubuntu"
