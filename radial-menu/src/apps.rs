@@ -3,6 +3,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use crate::config::Action;
+use crate::presets::builtin_icon;
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DesktopApp {
     /// Desktop file id, e.g. org.gnome.Nautilus.desktop.
@@ -135,6 +138,16 @@ pub fn load_desktop_apps(dirs: &[PathBuf]) -> Vec<DesktopApp> {
     }
     apps.sort_by_key(|a| a.name.to_lowercase());
     apps
+}
+
+/// The app an entry starts: the one with its command, otherwise the one with its icon, for entries
+/// whose command was edited.
+pub fn app_of_action<'a>(apps: &'a [DesktopApp], action: &Action) -> Option<&'a DesktopApp> {
+    let by_icon = || {
+        let own_icon = !action.icon.is_empty() && builtin_icon(&action.icon).is_none();
+        apps.iter().find(|a| own_icon && a.icon == action.icon)
+    };
+    apps.iter().find(|a| a.exec == action.exec).or_else(by_icon)
 }
 
 /// Names that start with the query come first, then names that contain it elsewhere.

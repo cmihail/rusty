@@ -55,7 +55,7 @@ fn clicking_an_action_runs_it_and_closes() {
     assert!(e.run.is_none());
     assert!(!m.closing());
     let e = m.release(m.slot_pos(1), 1050.0);
-    assert_eq!(e.run.as_deref(), Some("cmd1"));
+    assert_eq!(e.run.map(|a| a.exec).as_deref(), Some("cmd1"));
     assert!(m.closing());
     m.tick(2000.0);
     assert!(!m.visible());
@@ -384,7 +384,7 @@ fn a_small_drift_outside_edit_mode_still_runs_the_entry() {
     m.click(p, 1000.0);
     m.pointer_move(Point::new(p.x + 10.0, p.y));
     let e = m.release(Point::new(p.x + 10.0, p.y), 1100.0);
-    assert_eq!(e.run.as_deref(), Some("cmd1"));
+    assert_eq!(e.run.map(|a| a.exec).as_deref(), Some("cmd1"));
     assert_eq!(labels(&m), ["A0", "A1", "A2"]);
 }
 

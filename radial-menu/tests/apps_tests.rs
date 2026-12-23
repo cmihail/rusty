@@ -1,4 +1,5 @@
 use rusty_radial_menu::apps::*;
+use rusty_radial_menu::config::Action;
 
 #[test]
 fn strips_field_codes() {
@@ -66,4 +67,31 @@ fn filter_puts_prefix_matches_first() {
         .map(|a| a.name.as_str())
         .collect();
     assert_eq!(names, ["Terminal", "Text Editor", "App Center"]);
+}
+
+#[test]
+fn finds_the_app_an_entry_starts() {
+    let app = |id: &str, icon: &str, exec: &str| DesktopApp {
+        id: id.into(),
+        icon: icon.into(),
+        exec: exec.into(),
+        ..Default::default()
+    };
+    let apps = [
+        app("files.desktop", "nautilus", "nautilus --new-window"),
+        app("term.desktop", "terminal", "term"),
+        app("plain.desktop", "", "plain"),
+    ];
+    let id = |icon: &str, exec: &str| {
+        let action = Action {
+            icon: icon.into(),
+            exec: exec.into(),
+            ..Default::default()
+        };
+        app_of_action(&apps, &action).map(|a| a.id.as_str())
+    };
+    assert_eq!(id("other", "term"), Some("term.desktop"));
+    assert_eq!(id("nautilus", "nautilus ~/Code"), Some("files.desktop"));
+    assert_eq!(id("terminal", "make build"), None);
+    assert_eq!(id("", "loginctl lock-session"), None);
 }

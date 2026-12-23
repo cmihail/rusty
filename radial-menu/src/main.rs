@@ -14,7 +14,8 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::time::{Instant, SystemTime};
 
-use rusty_radial_menu::config::{self, Config};
+use rusty_radial_menu::apps;
+use rusty_radial_menu::config::{self, Action, Config};
 use rusty_radial_menu::hyprland;
 use rusty_radial_menu::ipc::{self, Message};
 use rusty_radial_menu::launch;
@@ -29,6 +30,7 @@ use rusty_radial_menu::workspace_layout;
 
 const APP_ID: &str = "io.github.cmihail.RustyRadialMenu";
 const NAMESPACE: &str = "rusty-radial-menu";
+const SPINNER_TIMEOUT_MS: i32 = 200;
 
 struct Surface {
     window: gtk4::ApplicationWindow,
@@ -101,6 +103,29 @@ fn spawn_shell(cmd: &str) {
         Ok(child) => watch(child, cmd.to_string()),
         Err(e) => notify(&format!("could not start {cmd}: {e}")),
     }
+}
+
+/// Asks rusty-de to show its launch spinner when `action` starts an installed app. Does nothing
+/// when rusty-de isn't running.
+fn show_launch_spinner(action: &Action) {
+    let apps = apps::load_desktop_apps(&apps::application_dirs());
+    let Some(app) = apps::app_of_action(&apps, action) else {
+        return;
+    };
+    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+        return;
+    };
+    let _ = bus.call_sync(
+        Some("com.cmihail.RustyDE"),
+        "/com/cmihail/RustyDE",
+        "com.cmihail.RustyDE.Launcher",
+        "Show",
+        Some(&(app.id.as_str(),).to_variant()),
+        None,
+        gio::DBusCallFlags::NO_AUTO_START,
+        SPINNER_TIMEOUT_MS,
+        gio::Cancellable::NONE,
+    );
 }
 
 /// Tells the plugin which buttons and window to use. It keeps them until it is unloaded.
@@ -239,11 +264,14 @@ fn apply_effect(state: &Shared, effect: Effect) {
         d.save(effect.edit_command);
     }
     drop(d);
-    if let Some(cmd) = effect.run {
+    if let Some(action) = effect.run {
         std::thread::spawn(move || {
-            if !windows::raise_hidden(&cmd) {
-                spawn_shell(&cmd);
+            if windows::raise_hidden(&action.exec) {
+                return;
             }
+            // Before the start, since a window that opens first would never hide the spinner.
+            show_launch_spinner(&action);
+            spawn_shell(&action.exec);
         });
     }
     ensure_ticking(state);

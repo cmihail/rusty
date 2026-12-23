@@ -114,8 +114,8 @@ pub enum Key {
 /// What the caller must do after an input event.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Effect {
-    /// Command to spawn; the menu is closing.
-    pub run: Option<String>,
+    /// Entry whose command to spawn; the menu is closing.
+    pub run: Option<Action>,
     /// Actions or settings changed, write the file.
     pub save: bool,
     /// A stub action was added, open it in the editor.
@@ -857,9 +857,9 @@ impl Menu {
 
     fn run_action(&mut self, idx: usize, now_ms: f64) -> Effect {
         let mut e = Effect::default();
-        let exec = &self.actions[idx].exec;
-        if !exec.is_empty() {
-            e.run = Some(exec.clone());
+        let action = &self.actions[idx];
+        if !action.exec.is_empty() {
+            e.run = Some(action.clone());
         }
         self.close(now_ms, Some(idx));
         e

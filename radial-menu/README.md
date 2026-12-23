@@ -24,6 +24,7 @@ takes Hyprland down.
 - **Entries**: click one (or anywhere on its ring in its direction) to run it, or drag it to move it.
   Hovering outside the menu highlights nothing, and a click there closes it. Up to `max_actions`
   entries (10 by default) are shown: the first 6 on an inner ring, the rest on an outer ring.
+  When the entry starts an installed app, rusty-de shows its launch animation until a window opens.
 - **Center button**: opens edit mode with a settings panel (trigger buttons, notifications chord, chord window, max entries).
   Click an entry to remove it, or drag it to move it. Click the center again when
   done.
