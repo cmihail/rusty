@@ -12,7 +12,7 @@ A GTK4-based desktop environment bar written in Rust, designed to work with Hypr
 - Screen brightness control
 - Multi-monitor support with automatic hotplug detection
 - Hyprland workspace integration
-- Cursor badges for notifications, urgent windows and being offline (see [Cursor Alerts](#cursor-alerts))
+- Cursor badges for notifications and being offline (see [Cursor Alerts](#cursor-alerts))
 - Input method (Fcitx) integration
 
 ## Installation
@@ -90,8 +90,8 @@ The application automatically handles system suspend/resume:
 
 ### Cursor Alerts
 
-The cursor gets a bell badge while a notification is open or a window is urgent, and a red
-Wi-Fi badge while offline. Each badge is a copy of your Xcursor theme, which `make-themes.py`
+The cursor gets a bell badge while a notification is open, and a red Wi-Fi badge while
+offline. Each badge is a copy of your Xcursor theme, which `make-themes.py`
 (needs Python with numpy and Pillow) writes to `~/.icons`:
 
 ```bash
@@ -107,7 +107,8 @@ theme = "Bibata-Modern-Classic"
 size = 32
 ```
 
-Hyprland shows a badge the next time the cursor changes shape, not at once.
+The cursor disappears for about half a second when a badge changes, which makes Hyprland redraw
+it.
 
 ### Dock
 

@@ -1,12 +1,17 @@
+use gtk4::glib;
 use gtk4::prelude::*;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use crate::config::{Config, CursorConfig};
 use crate::service::hyprland::Hyprland;
 use crate::service::network::{Network, NetworkState};
 use crate::service::notifications::Notifications;
-use crate::window::dock::{focused_address, visible_notification_count, UrgentWindows};
+use crate::window::dock::visible_notification_count;
+
+/// Longer than Hyprland's 500 ms tick for hiding the cursor.
+const REDRAW_HIDE: Duration = Duration::from_millis(600);
 
 /// The badge on the cursor: none, a bell or a red Wi-Fi sign.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,12 +32,12 @@ impl CursorAlert {
     }
 }
 
-/// Being offline outranks an open notification or an urgent window. The network is unknown
-/// until NetworkManager answers, which is not an alert.
-pub fn cursor_alert(network: NetworkState, notifications: usize, urgent: usize) -> CursorAlert {
+/// Being offline outranks an open notification. The network is unknown until NetworkManager
+/// answers, which is not an alert.
+pub fn cursor_alert(network: NetworkState, notifications: usize) -> CursorAlert {
     match network {
         NetworkState::ConnectedGlobal | NetworkState::Unknown => {
-            if notifications > 0 || urgent > 0 {
+            if notifications > 0 {
                 CursorAlert::Warning
             } else {
                 CursorAlert::None
@@ -44,11 +49,11 @@ pub fn cursor_alert(network: NetworkState, notifications: usize, urgent: usize) 
 
 struct State {
     cursor: CursorConfig,
-    urgent: RefCell<UrgentWindows>,
     shown: Cell<Option<CursorAlert>>,
+    redraw: Cell<Option<glib::SourceId>>,
 }
 
-/// Badges the cursor by the network, the open notifications and the urgent windows.
+/// Badges the cursor by the network and the open notifications.
 pub fn init() {
     let Some(hyprland) = Hyprland::instance() else {
         return;
@@ -58,24 +63,16 @@ pub fn init() {
     };
     let state = Rc::new(State {
         cursor,
-        urgent: RefCell::new(UrgentWindows::new(focused_address())),
         shown: Cell::new(None),
+        redraw: Cell::new(None),
     });
 
     let events = state.clone();
     hyprland.connect_local("event", false, move |args| {
         let event = args.get(1).and_then(|v| v.get::<String>().ok())?;
-        let data = args.get(2).and_then(|v| v.get::<String>().ok());
         // A reload can set another cursor theme.
-        let reloaded = event == "configreloaded";
-        if reloaded {
+        if event == "configreloaded" {
             events.shown.set(None);
-        }
-        let urgent_changed = events
-            .urgent
-            .borrow_mut()
-            .track(&event, data.as_deref().unwrap_or_default());
-        if reloaded || urgent_changed {
             update(&events);
         }
         None
@@ -98,12 +95,8 @@ pub fn init() {
     update(&state);
 }
 
-fn update(state: &State) {
-    let alert = cursor_alert(
-        Network::instance().state(),
-        visible_notification_count(),
-        state.urgent.borrow().count(),
-    );
+fn update(state: &Rc<State>) {
+    let alert = cursor_alert(Network::instance().state(), visible_notification_count());
     if state.shown.get() == Some(alert) {
         return;
     }
@@ -112,7 +105,29 @@ fn update(state: &State) {
     };
     let theme = alert.theme(&state.cursor.theme);
     match hyprland.set_cursor(&theme, state.cursor.size) {
-        Ok(()) => state.shown.set(Some(alert)),
+        Ok(()) => {
+            state.shown.set(Some(alert));
+            redraw(state, &hyprland);
+        }
         Err(e) => log::warn!("cursor alert: {}", e),
     }
+}
+
+/// Hides the cursor briefly, as Hyprland keeps drawing the old theme on a cursor whose shape
+/// does not change.
+fn redraw(state: &Rc<State>, hyprland: &Hyprland) {
+    if let Some(pending) = state.redraw.take() {
+        pending.remove();
+    }
+    if let Err(e) = hyprland.set_cursor_invisible(true) {
+        log::warn!("cursor alert: {}", e);
+    }
+    let (state_ref, hyprland) = (state.clone(), hyprland.clone());
+    let show = glib::timeout_add_local_once(REDRAW_HIDE, move || {
+        state_ref.redraw.set(None);
+        if let Err(e) = hyprland.set_cursor_invisible(false) {
+            log::warn!("cursor alert: {}", e);
+        }
+    });
+    state.redraw.set(Some(show));
 }

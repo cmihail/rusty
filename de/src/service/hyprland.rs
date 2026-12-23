@@ -160,11 +160,24 @@ impl Hyprland {
         }
     }
 
-    /// Hyprland shows the new theme once the cursor changes shape or is hidden and shown again.
+    /// Hyprland shows the new theme once the cursor changes shape or is hidden and shown again,
+    /// see `set_cursor_invisible`.
     pub fn set_cursor(&self, theme: &str, size: u32) -> Result<(), String> {
         match run_hyprctl(&["setcursor", theme, &size.to_string()])?.trim() {
             "ok" => Ok(()),
             other => Err(format!("hyprctl rejected the cursor theme: {}", other)),
+        }
+    }
+
+    /// Hyprland applies this on a 500 ms tick, so a shorter change can go unnoticed.
+    pub fn set_cursor_invisible(&self, invisible: bool) -> Result<(), String> {
+        let lua = format!("hl.config({{ cursor = {{ invisible = {} }} }})", invisible);
+        if run_hyprctl(&["eval", &lua])?.trim() == "ok" {
+            return Ok(());
+        }
+        match run_hyprctl(&["keyword", "cursor:invisible", &invisible.to_string()])?.trim() {
+            "ok" => Ok(()),
+            other => Err(format!("hyprctl rejected cursor:invisible: {}", other)),
         }
     }
 
