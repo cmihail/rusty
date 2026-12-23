@@ -189,15 +189,15 @@ fn settings_panel_changes_button_and_window() {
     // The panel sits to the right of the ring when there is room.
     let px = m.center().x + m.layout().plate + 24.0;
     let e = m.click(
-        Point::new(px + 18.0 + 130.0, m.center().y - 177.0 + 74.0 + 10.0),
+        Point::new(px + 18.0 + 130.0, m.center().y - 158.0 + 74.0 + 10.0),
         1100.0,
     );
     assert!(e.save);
-    assert_eq!(m.trigger_buttons, [273, 275]);
+    assert_eq!(m.trigger_buttons, [272, 274]);
     let e = m.click(
         Point::new(
             px + 18.0 + 3.0 * 60.0 + 10.0,
-            m.center().y - 177.0 + 184.0 + 10.0,
+            m.center().y - 158.0 + 146.0 + 10.0,
         ),
         1200.0,
     );
@@ -207,7 +207,7 @@ fn settings_panel_changes_button_and_window() {
 
 fn click_max_choice(m: &mut Menu, i: usize) -> rusty_radial_menu::menu::Effect {
     let px = m.center().x + m.layout().plate + 24.0;
-    let y = m.center().y - 177.0 + 252.0 + 10.0;
+    let y = m.center().y - 158.0 + 214.0 + 10.0;
     m.click(Point::new(px + 18.0 + i as f64 * 60.0 + 10.0, y), 1100.0)
 }
 

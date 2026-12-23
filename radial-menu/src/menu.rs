@@ -39,13 +39,11 @@ const APP_ROWS: usize = 4;
 const DRAG_THRESHOLD: f64 = 6.0;
 /// Larger outside edit mode, so a click whose hand drifts still runs the entry.
 const MAIN_DRAG_THRESHOLD: f64 = 15.0;
-const SETTINGS_PANEL_H: f64 = 354.0;
+const SETTINGS_PANEL_H: f64 = 316.0;
 
-pub const BUTTON_CHOICES: [(&str, [u32; 2]); 4] = [
+pub const BUTTON_CHOICES: [(&str, [u32; 2]); 2] = [
     ("Right + Middle", [273, 274]),
-    ("Right + Back", [273, 275]),
-    ("Right + Forward", [273, 276]),
-    ("Middle + Back", [274, 275]),
+    ("Left + Middle", [272, 274]),
 ];
 pub const WINDOW_CHOICES: [u32; 4] = [80, 120, 160, 240];
 pub const MAX_ACTION_CHOICES: [usize; 4] = [6, 10, 12, 18];
@@ -315,7 +313,7 @@ pub struct Menu {
     query: String,
     app_scroll: usize,
     app_hover: AppHover,
-    /// Settings panel option under the pointer: 0..4 buttons, 10..14 windows, 20..24 max entries.
+    /// Settings panel option under the pointer: 0..2 buttons, 10..14 windows, 20..24 max entries.
     panel_hover: Option<usize>,
     drag: Option<Drag>,
 }
@@ -712,10 +710,12 @@ impl Menu {
     fn panel_hover_at(&self, p: Point) -> Option<usize> {
         let mut panel_hover = None;
         if self.mode == Mode::Settings {
-            for i in 0..4 {
+            for i in 0..BUTTON_CHOICES.len() {
                 if self.settings_button_rect(i).contains(p) {
                     panel_hover = Some(i);
                 }
+            }
+            for i in 0..4 {
                 if self.settings_window_rect(i).contains(p) {
                     panel_hover = Some(10 + i);
                 }
@@ -1092,8 +1092,8 @@ impl Menu {
         let p = self.settings_panel();
         let w = (PANEL_W - 36.0 - 6.0) / 2.0;
         Rect::new(
-            p.x + 18.0 + (i % 2) as f64 * (w + 6.0),
-            p.y + 74.0 + (i / 2) as f64 * 38.0,
+            p.x + 18.0 + i as f64 * (w + 6.0),
+            p.y + 74.0,
             w,
             32.0,
         )
@@ -1102,7 +1102,7 @@ impl Menu {
     fn settings_window_rect(&self, i: usize) -> Rect {
         let p = self.settings_panel();
         let w = (PANEL_W - 36.0 - 18.0) / 4.0;
-        Rect::new(p.x + 18.0 + i as f64 * (w + 6.0), p.y + 184.0, w, 32.0)
+        Rect::new(p.x + 18.0 + i as f64 * (w + 6.0), p.y + 146.0, w, 32.0)
     }
 
     fn settings_max_rect(&self, i: usize) -> Rect {
@@ -1629,7 +1629,7 @@ impl Menu {
                 label,
             );
         }
-        self.draw_settings_label(cr, p, 162.0, "Chord window (ms)");
+        self.draw_settings_label(cr, p, 124.0, "Chord window (ms)");
         for (i, ms) in WINDOW_CHOICES.iter().enumerate() {
             self.draw_settings_option(
                 cr,
@@ -1639,10 +1639,10 @@ impl Menu {
                 &ms.to_string(),
             );
         }
-        self.draw_settings_label(cr, p, 230.0, "Max entries");
+        self.draw_settings_label(cr, p, 192.0, "Max entries");
         self.draw_max_action_choices(cr);
-        self.draw_settings_label(cr, p, 298.0, "Click an entry on the ring to remove it.");
-        self.draw_settings_label(cr, p, 316.0, "Drag an entry to move it.");
+        self.draw_settings_label(cr, p, 260.0, "Click an entry on the ring to remove it.");
+        self.draw_settings_label(cr, p, 278.0, "Drag an entry to move it.");
     }
 
     fn draw_max_action_choices(&self, cr: &Context) {

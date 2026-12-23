@@ -49,7 +49,7 @@ takes Hyprland down.
 `~/.config/rusty/radial-menu.toml`. The menu rewrites it when it changes, so comments are not kept.
 
 ```toml
-trigger_buttons = [273, 274]  # evdev codes: 273 right, 274 middle, 275 back, 276 forward
+trigger_buttons = [273, 274]  # evdev codes: 272 left, 273 right, 274 middle
 chord_ms = 80                 # longest gap between the two presses
 max_actions = 10              # most entries in the menu, 1 to 18
 accent = ""                   # empty: the GTK theme's selection color, as the bar uses; or "#RRGGBB"
