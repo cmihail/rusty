@@ -1,7 +1,7 @@
 use rusty_radial_menu::config::{parse, serialize, Action, Config};
 use rusty_radial_menu::icons::IconCache;
 use rusty_radial_menu::presets::status_presets;
-use rusty_radial_menu::status::{from_reply, status_id, Level};
+use rusty_radial_menu::status::{battery, from_reply, status_id, Level};
 
 fn entry(progress: f64, level: &str) -> (String, String, f64, String, String) {
     (
@@ -59,4 +59,34 @@ fn reply_has_the_type_rusty_de_sends() {
     use rusty_radial_menu::status::StatusEntry;
     let reply = <(Vec<StatusEntry>,)>::static_variant_type();
     assert_eq!(reply.as_str(), "(a(ssdss))");
+}
+
+fn battery_reply(icon: &str, progress: f64) -> Vec<(String, String, f64, String, String)> {
+    vec![(
+        "battery".into(),
+        icon.into(),
+        progress,
+        "normal".into(),
+        "82%".into(),
+    )]
+}
+
+#[test]
+fn a_battery_without_charge_counts_as_missing() {
+    assert!(battery(&from_reply(vec![])).is_none());
+    assert!(battery(&from_reply(battery_reply("battery-level-0-symbolic", 0.0))).is_none());
+    let statuses = from_reply(battery_reply("battery-level-90-symbolic", 0.82));
+    assert_eq!(battery(&statuses).unwrap().text, "82%");
+}
+
+#[test]
+fn only_a_charging_battery_icon_means_charging() {
+    for (icon, charging) in [
+        ("battery-level-90-charging-symbolic", true),
+        ("battery-level-90-symbolic", false),
+        ("battery-level-100-charged-symbolic", false),
+    ] {
+        let statuses = from_reply(battery_reply(icon, 0.82));
+        assert_eq!(battery(&statuses).unwrap().charging(), charging, "{icon}");
+    }
 }

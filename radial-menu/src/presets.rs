@@ -44,10 +44,6 @@ const BUILTIN_ICONS: &[(&str, &str)] = &[
     ("code", "M16 18l6-6-6-6M8 6l-6 6 6 6"),
     ("terminal", "M4 17l6-6-6-6M12 19h8"),
     ("plus", "M12 5v14M5 12h14"),
-    (
-        "sliders",
-        "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6",
-    ),
     ("gauge", "M5.6 18.4a9 9 0 1 1 12.8 0M12 13l4-4"),
     ("back", "M19 12H5M12 19l-7-7 7-7"),
     ("check", "M20 6L9 17l-5-5"),

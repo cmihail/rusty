@@ -25,7 +25,9 @@ takes Hyprland down.
   Hovering outside the menu highlights nothing, and a click there closes it. Up to `max_actions`
   entries (10 by default) are shown: the first 6 on an inner ring, the rest on an outer ring.
   When the entry starts an installed app, rusty-de shows its launch animation until a window opens.
-- **Center button**: opens edit mode with a settings panel (trigger buttons, notifications chord, chord window, max entries).
+- **Center button**: shows the time and, when rusty-de reports a battery, its charge as a ring and a
+  percentage, in the color rusty-de's bar uses. Clicking it opens edit mode with a settings panel
+  (trigger buttons, notifications chord, chord window, max entries).
   Click an entry to remove it, or drag it to move it. Click the center again when
   done.
 - **+**: shown while there are fewer than `max_actions` entries. It offers:

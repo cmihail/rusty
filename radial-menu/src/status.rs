@@ -7,6 +7,7 @@ use crate::config::Action;
 use crate::notifications::opens_notifications;
 
 pub const NOTIFICATIONS: &str = "notifications";
+pub const BATTERY: &str = "battery";
 
 /// One entry of rusty-de's reply: id, icon name, progress, level name and summary.
 pub type StatusEntry = (String, String, f64, String, String);
@@ -38,6 +39,18 @@ pub struct Status {
     pub level: Level,
     /// Shown next to the label, such as "45%".
     pub text: String,
+}
+
+impl Status {
+    /// rusty-de sends the charging state only as part of the battery's icon name.
+    pub fn charging(&self) -> bool {
+        self.icon.ends_with("-charging-symbolic")
+    }
+}
+
+/// None without a battery, which rusty-de reports as a charge of 0.
+pub fn battery(statuses: &HashMap<String, Status>) -> Option<&Status> {
+    statuses.get(BATTERY).filter(|s| s.progress > 0.0)
 }
 
 pub fn from_reply(entries: Vec<StatusEntry>) -> HashMap<String, Status> {

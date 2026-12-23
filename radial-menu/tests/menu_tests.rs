@@ -529,3 +529,39 @@ fn empty_app_search_shows_the_caret() {
     let blue = Color::rgba(0.1, 0.2, 0.9, 1.0);
     assert!(render_empty_app_search(Style::default().accent) != render_empty_app_search(blue));
 }
+
+/// The (r, g, b) at `dx`, `dy` from the hub center.
+fn hub_pixel(m: &mut Menu, dx: i32, dy: i32) -> (u8, u8, u8) {
+    let mut surf = cairo::ImageSurface::create(cairo::Format::ARgb32, 1920, 1080).unwrap();
+    let cr = cairo::Context::new(&surf).unwrap();
+    m.draw(&cr, 1.0);
+    drop(cr);
+    let (x, y) = (m.center().x as i32 + dx, m.center().y as i32 + dy);
+    let i = (y * surf.stride() + x * 4) as usize;
+    let data = surf.data().unwrap();
+    (data[i + 2], data[i + 1], data[i])
+}
+
+#[test]
+fn hub_ring_is_filled_up_to_the_battery_charge() {
+    let mut m = open_menu(3);
+    let plain = hub_pixel(&mut m, 27, 0);
+    m.statuses.insert(
+        "battery".into(),
+        Status {
+            icon: "battery-level-50-symbolic".into(),
+            progress: 0.5,
+            level: Level::Critical,
+            text: "50%".into(),
+        },
+    );
+    let filled = hub_pixel(&mut m, 27, 0);
+    let empty = hub_pixel(&mut m, -28, 0);
+    assert!(filled.0 > empty.0 + 30, "{filled:?} {empty:?}");
+    assert!(filled.0 > 2 * filled.1, "{filled:?}");
+    assert!(plain.0.abs_diff(plain.1) < 5, "{plain:?}");
+
+    m.click(m.center(), 1000.0);
+    assert_eq!(m.mode(), Mode::Settings);
+    assert_eq!(hub_pixel(&mut m, 27, 0), plain);
+}

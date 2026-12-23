@@ -16,7 +16,7 @@ use crate::notifications::{badge_text, opens_notifications};
 use crate::presets::{
     builtin_icon, installed, launcher_preset, status_presets, system_presets, Preset,
 };
-use crate::status::{status_id, Level, Status};
+use crate::status::{battery, status_id, Level, Status};
 use crate::trigger::{other_chord, BUTTON_CHOICES};
 use crate::workspace_layout::{WorkspaceLayout, TOGGLE_EXEC};
 
@@ -28,6 +28,8 @@ const PICK_MS: f64 = 260.0;
 const DIM_MS: f64 = 180.0;
 const DIM_ALPHA: f64 = 0.32;
 const HUB_SIZE: f64 = 56.0;
+const HUB_RING_WIDTH: f64 = 2.5;
+const BADGE_RADIUS: f64 = 7.5;
 const BUILTIN_ICON_SIZE: f64 = 18.0;
 const SLOT_BORDER_WIDTH: f64 = 1.5;
 const PANEL_W: f64 = 272.0;
@@ -67,6 +69,9 @@ const TEXT_DIM: Color = Color::rgba(0.66, 0.66, 0.66, 1.0);
 /// equally bright.
 const STATUS_ICON: Color = Color::rgba(0.78, 0.78, 0.78, 1.0);
 const RED: Color = Color::rgba(0.78, 0.086, 0.169, 1.0);
+const BADGE_NEUTRAL: Color = Color::rgba(0.353, 0.353, 0.353, 1.0);
+/// White is unreadable on the warning color.
+const BADGE_DARK_TEXT: Color = Color::rgba(0.125, 0.063, 0.0, 1.0);
 
 #[derive(Debug, Clone)]
 pub struct Style {
@@ -279,6 +284,8 @@ pub struct Menu {
     pub notification_count: u32,
     /// rusty-de's statuses by id. Empty when it is not running.
     pub statuses: HashMap<String, Status>,
+    /// Shown in the hub, such as "14:32". The caller keeps it current.
+    pub time: String,
     /// Shown on the entry that toggles the layout. None until Hyprland answers.
     pub workspace_layout: Option<WorkspaceLayout>,
 
@@ -331,6 +338,7 @@ impl Menu {
             notification_count: 0,
             workspace_layout: None,
             statuses: HashMap::new(),
+            time: String::new(),
             style,
             icons,
             layout: Layout::default(),
@@ -1199,23 +1207,18 @@ impl Menu {
 
     /// A pill in the warning color with `text` centered on (bx, by), ringed like the remove badge.
     fn draw_count_badge(&self, cr: &Context, text: &str, bx: f64, by: f64) {
-        let px = 11.0;
-        let inner = 7.5;
-        let half = (self.text_width(cr, text, px, true) / 2.0 - inner + 3.0).max(0.0);
-        for (radius, color) in [(inner + 1.5, None), (inner, Some(self.style.warning))] {
-            pill(cr, bx, by, half, radius);
-            match color {
-                Some(c) => set_color(cr, c, 1.0),
-                None => cr.set_source_rgba(0.125, 0.125, 0.125, 1.0),
-            }
-            let _ = cr.fill();
-        }
+        let half = (self.text_width(cr, text, 11.0, true) / 2.0 - BADGE_RADIUS + 3.0).max(0.0);
+        draw_badge_pill(cr, bx, by, half, self.style.warning);
+        self.draw_centered_text(cr, text, bx, by, 11.0, TEXT);
+    }
+
+    fn draw_centered_text(&self, cr: &Context, text: &str, x: f64, y: f64, px: f64, c: Color) {
         let layout = pangocairo::functions::create_layout(cr);
         layout.set_font_description(Some(&self.font(px, true)));
         layout.set_text(text);
         let (w, h) = layout.pixel_size();
-        set_color(cr, TEXT, 1.0);
-        cr.move_to(bx - w as f64 / 2.0, by - h as f64 / 2.0);
+        set_color(cr, c, 1.0);
+        cr.move_to(x - w as f64 / 2.0, y - h as f64 / 2.0);
         pangocairo::functions::show_layout(cr, &layout);
         cr.new_path();
     }
@@ -1419,6 +1422,7 @@ impl Menu {
         let stroke = match &it.status {
             Some(status) => {
                 let color = self.level_color(status.level);
+                cr.set_line_width(SLOT_BORDER_WIDTH);
                 draw_status_ring(cr, x, y, r, status.progress, color, h);
                 if status.level == Level::Normal && h <= 0.5 {
                     hex(STATUS_ICON)
@@ -1513,18 +1517,62 @@ impl Menu {
             ha,
         );
         let _ = cr.fill_preserve();
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.14 * ha);
-        cr.set_line_width(1.5);
-        let _ = cr.stroke();
-        let icon = match self.mode {
-            Mode::Main => "sliders",
-            Mode::Settings => "check",
-            _ => "back",
-        };
+        if self.mode == Mode::Main && battery(&self.statuses).is_some() {
+            // The battery ring is the border.
+            cr.new_path();
+        } else {
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.14 * ha);
+            cr.set_line_width(1.5);
+            let _ = cr.stroke();
+        }
         cr.push_group();
-        self.draw_icon(cr, icon, cx, cy, 20.0 * hs, scale, "f7f7f7");
+        match self.mode {
+            Mode::Main => {
+                cr.translate(cx, cy);
+                cr.scale(hs, hs);
+                self.draw_clock(cr);
+            }
+            Mode::Settings => self.draw_icon(cr, "check", cx, cy, 20.0 * hs, scale, "f7f7f7"),
+            _ => self.draw_icon(cr, "back", cx, cy, 20.0 * hs, scale, "f7f7f7"),
+        }
         let _ = cr.pop_group_to_source();
         let _ = cr.paint_with_alpha(ha);
+    }
+
+    /// The time, with the battery charge as the hub's border and as a badge on its lower edge.
+    /// Expects the origin at the hub center.
+    fn draw_clock(&self, cr: &Context) {
+        self.draw_centered_text(cr, &self.time, 0.0, 0.0, 17.0, TEXT);
+        let Some(status) = battery(&self.statuses) else {
+            return;
+        };
+        // The level colors do not stand out on the hub's accent fill.
+        let color = if self.hub_hover > 0.5 {
+            TEXT
+        } else {
+            self.level_color(status.level)
+        };
+        cr.set_line_width(HUB_RING_WIDTH);
+        let r = HUB_SIZE / 2.0;
+        draw_status_ring(cr, 0.0, 0.0, r, status.progress, color, self.hub_hover);
+        self.draw_battery_badge(cr, status);
+    }
+
+    fn draw_battery_badge(&self, cr: &Context, status: &Status) {
+        let y = HUB_SIZE / 2.0;
+        let bolt_w = if status.charging() { 9.0 } else { 0.0 };
+        let text_w = self.text_width(cr, &status.text, 11.0, true);
+        let half = ((text_w + bolt_w) / 2.0 - BADGE_RADIUS + 5.0).max(0.0);
+        let (fill, text_color) = match status.level {
+            Level::Normal => (BADGE_NEUTRAL, TEXT),
+            Level::Warning => (self.style.warning, BADGE_DARK_TEXT),
+            level => (self.level_color(level), TEXT),
+        };
+        draw_badge_pill(cr, 0.0, y, half, fill);
+        self.draw_centered_text(cr, &status.text, bolt_w / 2.0, y, 11.0, text_color);
+        if status.charging() {
+            draw_bolt(cr, -text_w / 2.0 - 1.0, y, text_color);
+        }
     }
 
     fn ring_caption(&self, items: &[SlotItem]) -> (String, String) {
@@ -1927,12 +1975,12 @@ fn hex(c: Color) -> String {
     format!("{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b))
 }
 
-/// The slot border at radius `r`, with `progress` of it brighter, clockwise from the top.
+/// A border at radius `r` in the current line width, with `progress` of it brighter, clockwise from
+/// the top.
 fn draw_status_ring(cr: &Context, x: f64, y: f64, r: f64, progress: f64, c: Color, hover: f64) {
     use std::f64::consts::PI;
     const EMPTY: f64 = 0.13;
     const FILLED: f64 = 0.38;
-    cr.set_line_width(SLOT_BORDER_WIDTH);
     cr.new_path();
     cr.arc(x, y, r, 0.0, 2.0 * PI);
     set_color(cr, c, EMPTY);
@@ -1952,6 +2000,33 @@ fn pill(cr: &Context, cx: f64, cy: f64, half: f64, radius: f64) {
     cr.arc(cx + half, cy, radius, -PI / 2.0, PI / 2.0);
     cr.arc(cx - half, cy, radius, PI / 2.0, 3.0 * PI / 2.0);
     cr.close_path();
+}
+
+/// A `fill` pill with a border in the plate's color, which separates it from what it overlaps.
+fn draw_badge_pill(cr: &Context, bx: f64, by: f64, half: f64, fill: Color) {
+    let plate = Color::rgba(0.125, 0.125, 0.125, 1.0);
+    for (radius, color) in [(BADGE_RADIUS + 1.5, plate), (BADGE_RADIUS, fill)] {
+        pill(cr, bx, by, half, radius);
+        set_color(cr, color, 1.0);
+        let _ = cr.fill();
+    }
+}
+
+fn draw_bolt(cr: &Context, x: f64, y: f64, c: Color) {
+    cr.new_path();
+    for (dx, dy) in [
+        (1.0, -5.0),
+        (-3.0, 1.0),
+        (0.0, 1.0),
+        (-1.0, 5.0),
+        (3.0, -1.0),
+        (0.0, -1.0),
+    ] {
+        cr.line_to(x + dx, y + dy);
+    }
+    cr.close_path();
+    set_color(cr, c, 1.0);
+    let _ = cr.fill();
 }
 
 fn draw_remove_badge(cr: &Context, bx: f64, by: f64) {

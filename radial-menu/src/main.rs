@@ -47,6 +47,7 @@ struct Daemon {
     style_key: String,
     surface: Option<Surface>,
     ticking: bool,
+    clock_running: bool,
     /// Never shown. Its CSS color is the theme's selection color, as the bar uses.
     theme_probe: gtk4::Label,
     warning_probe: gtk4::Label,
@@ -546,6 +547,7 @@ fn open_menu(state: &Shared, connector: &str, x: f64, y: f64) {
     menu.trigger_buttons = config.trigger_buttons;
     menu.chord_ms = config.chord_ms;
     menu.notifications_chord = config.notifications_chord;
+    menu.time = current_time();
     menu.open(
         Point::new(x, y),
         Rect::new(0.0, 0.0, geometry.width() as f64, geometry.height() as f64),
@@ -585,6 +587,41 @@ fn fetch_statuses(state: &Shared) {
                 .unwrap_or_default();
         },
     );
+}
+
+fn current_time() -> String {
+    glib::DateTime::now_local()
+        .and_then(|t| t.format("%H:%M"))
+        .map(|t| t.to_string())
+        .unwrap_or_default()
+}
+
+/// Updates the time and the battery each minute while the menu is open.
+fn run_clock(state: &Shared) {
+    let mut d = state.borrow_mut();
+    if d.clock_running {
+        return;
+    }
+    d.clock_running = true;
+    drop(d);
+    let state = state.clone();
+    glib::timeout_add_seconds_local(1, move || {
+        let time = current_time();
+        let mut d = state.borrow_mut();
+        let Some(menu) = d.menu.as_mut().filter(|m| m.visible()) else {
+            d.clock_running = false;
+            return glib::ControlFlow::Break;
+        };
+        if menu.time != time {
+            menu.time = time;
+            if let Some(s) = &d.surface {
+                s.area.queue_draw();
+            }
+            drop(d);
+            fetch_statuses(&state);
+        }
+        glib::ControlFlow::Continue
+    });
 }
 
 /// Reads the workspace layout off the main thread, so a slow Hyprland never delays the menu.
@@ -656,6 +693,7 @@ fn handle(state: &Shared, msg: Message) {
             fetch_notification_count(state);
             fetch_statuses(state);
             fetch_workspace_layout(state);
+            run_clock(state);
         }
         Message::Notifications => {
             close_menu(state);
@@ -721,6 +759,7 @@ fn activate(app: &gtk4::Application) {
         style_key: String::new(),
         surface: None,
         ticking: false,
+        clock_running: false,
         theme_probe: theme_probe("radial-menu-theme-probe"),
         warning_probe: theme_probe("radial-menu-warning-probe"),
         critical_probe: theme_probe("radial-menu-critical-probe"),

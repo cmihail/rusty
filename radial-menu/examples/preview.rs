@@ -78,6 +78,45 @@ fn sample_statuses() -> Vec<StatusEntry> {
     .into()
 }
 
+fn battery_shots(m: &mut Menu, dir: &str) {
+    for (name, icon, progress, level, text) in [
+        ("normal", "battery-level-90-symbolic", 0.82, "normal", "82%"),
+        (
+            "warning",
+            "battery-level-40-symbolic",
+            0.34,
+            "warning",
+            "34%",
+        ),
+        (
+            "critical",
+            "battery-level-20-symbolic",
+            0.14,
+            "critical",
+            "14%",
+        ),
+        (
+            "charging",
+            "battery-level-90-charging-symbolic",
+            1.0,
+            "normal",
+            "100%",
+        ),
+    ] {
+        m.statuses = from_reply(vec![(
+            "battery".into(),
+            icon.into(),
+            progress,
+            level.into(),
+            text.into(),
+        )]);
+        shot(m, 6400.0, &format!("{dir}/battery_{name}.png"));
+    }
+    m.pointer_move(m.center());
+    m.tick(6500.0);
+    shot(m, 7000.0, &format!("{dir}/battery_hover.png"));
+}
+
 fn main() {
     let dir = std::env::args().nth(1).unwrap_or_else(|| ".".into());
     let style = Style {
@@ -89,6 +128,7 @@ fn main() {
     let mon = Rect::new(0.0, 0.0, 900.0, 640.0);
     let mut m = Menu::new(style);
     m.actions = sample_actions();
+    m.time = "14:32".into();
     m.open(Point::new(450.0, 300.0), mon, 0.0);
     shot(&mut m, 80.0, &format!("{dir}/opening_080.png"));
     shot(&mut m, 1000.0, &format!("{dir}/ring.png"));
@@ -117,4 +157,5 @@ fn main() {
     m.tick(6000.0);
     m.pointer_move(m.slot_pos(1));
     shot(&mut m, 6300.0, &format!("{dir}/status.png"));
+    battery_shots(&mut m, &dir);
 }
