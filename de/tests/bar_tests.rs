@@ -1,4 +1,5 @@
-use rusty_de::window::bar::{bar_alert, BarAlert};
+use gtk4::graphene::Rect;
+use rusty_de::window::bar::{bar_alert, button_input_region, BarAlert};
 use rusty_de::window::status::notifications_progress;
 
 #[test]
@@ -1139,4 +1140,14 @@ fn test_notifications_progress() {
     assert_eq!(notifications_progress(3), 0.3);
     assert_eq!(notifications_progress(10), 1.0);
     assert_eq!(notifications_progress(25), 1.0);
+}
+
+#[test]
+fn test_button_input_region_leaves_the_padding_out() {
+    let region = button_input_region(&Rect::new(0.0, 5.0, 49.0, 43.0));
+
+    assert!(region.contains_point(0, 5));
+    assert!(region.contains_point(48, 47));
+    assert!(!region.contains_point(20, 4), "top padding");
+    assert!(!region.contains_point(49, 20), "right padding");
 }

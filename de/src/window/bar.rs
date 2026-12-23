@@ -1,5 +1,7 @@
 use glib::clone;
+use gtk4::cairo::{RectangleInt, Region};
 use gtk4::gdk::{Key, ModifierType, Monitor, RGBA};
+use gtk4::graphene::Rect;
 use gtk4::prelude::*;
 use gtk4::{
     Align, ApplicationWindow, ArrowType, Box, CenterBox, EventControllerKey, Grid, Image, Label,
@@ -46,6 +48,16 @@ pub fn bar_alert(online: bool, notifications: usize) -> Option<BarAlert> {
     } else {
         None
     }
+}
+
+/// The part of the bar's surface that takes the pointer, in whole pixels.
+pub fn button_input_region(bounds: &Rect) -> Region {
+    Region::create_rectangle(&RectangleInt::new(
+        bounds.x().ceil() as i32,
+        bounds.y().ceil() as i32,
+        bounds.width() as i32,
+        bounds.height() as i32,
+    ))
 }
 
 type ProgressCalculator = Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>;
@@ -166,7 +178,27 @@ impl Bar {
         // before making it visible, preventing GTK assertion failures during
         // rapid window recreation (e.g., after resume from suspend)
         WidgetExt::realize(window);
+        Self::limit_input_to_button(window, bar_button);
         window.set_visible(true);
+    }
+
+    /// Lets the pointer through the padding, so the window below can be resized by its corner.
+    fn limit_input_to_button(window: &ApplicationWindow, bar_button: &MenuButton) {
+        let Some(surface) = window.surface() else {
+            return;
+        };
+        surface.connect_layout(clone!(
+            #[weak]
+            window,
+            #[weak]
+            bar_button,
+            move |surface, _, _| {
+                let Some(bounds) = bar_button.compute_bounds(&window) else {
+                    return;
+                };
+                surface.set_input_region(&button_input_region(&bounds));
+            }
+        ));
     }
 
     fn connect_popover_visibility(
