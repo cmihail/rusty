@@ -48,9 +48,16 @@ fn status_is_saved_only_when_set() {
 #[test]
 fn icons_only_rusty_de_has_are_bundled() {
     let mut icons = IconCache::new("no-such-theme");
-    assert!(icons
-        .get("audio-headset-mic-muted-symbolic", 26, "ffffff")
-        .is_some());
+    for name in [
+        "audio-headset-mic-muted-symbolic",
+        "display-brightness-off-symbolic",
+        "display-brightness-low-symbolic",
+        "display-brightness-medium-symbolic",
+        "display-brightness-high-symbolic",
+        "display-brightness-full-symbolic",
+    ] {
+        assert!(icons.get(name, 26, "ffffff").is_some(), "{name}");
+    }
 }
 
 #[test]

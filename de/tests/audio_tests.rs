@@ -535,3 +535,17 @@ fn test_overamplified_icon_boundary() {
         );
     }
 }
+
+#[test]
+fn test_wheel_steps_the_volume_up_to_the_limit() {
+    use rusty_de::service::audio::volume_step_args;
+
+    assert_eq!(
+        volume_step_args("@DEFAULT_AUDIO_SINK@", "1.5", true),
+        ["set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SINK@", "5%+"]
+    );
+    assert_eq!(
+        volume_step_args("@DEFAULT_AUDIO_SOURCE@", "1.0", false),
+        ["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SOURCE@", "5%-"]
+    );
+}

@@ -42,6 +42,18 @@ thread_local! {
     static AUDIO_INSTANCE: RefCell<Option<Audio>> = const { RefCell::new(None) };
 }
 
+/// The `wpctl` arguments that move a node's volume one wheel step, up to `limit`.
+pub fn volume_step_args<'a>(node: &'a str, limit: &'a str, up: bool) -> [&'a str; 5] {
+    let step = if up { "5%+" } else { "5%-" };
+    ["set-volume", "-l", limit, node, step]
+}
+
+fn step_node_volume(node: &str, limit: &str, up: bool) {
+    let _ = Command::new("wpctl")
+        .args(volume_step_args(node, limit, up))
+        .output();
+}
+
 impl Audio {
     pub fn instance() -> Audio {
         AUDIO_INSTANCE.with(|instance| {
@@ -122,6 +134,15 @@ impl Audio {
                 &format!("{}%", percent),
             ])
             .output();
+    }
+
+    /// Relative, so quick steps add up before the new volume is read back.
+    pub fn step_volume(&self, up: bool) {
+        step_node_volume("@DEFAULT_AUDIO_SINK@", "1.5", up);
+    }
+
+    pub fn step_mic_volume(&self, up: bool) {
+        step_node_volume("@DEFAULT_AUDIO_SOURCE@", "1.0", up);
     }
 
     pub fn set_muted(&self, muted: bool) {

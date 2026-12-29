@@ -59,6 +59,13 @@ fn sample_statuses() -> Vec<StatusEntry> {
             "Muted (80%)",
         ),
         (
+            "brightness",
+            "display-brightness-high-symbolic",
+            0.7,
+            "normal",
+            "70%",
+        ),
+        (
             "bluetooth",
             "bluetooth-active-symbolic",
             1.0,

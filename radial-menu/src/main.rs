@@ -12,7 +12,7 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use rusty_radial_menu::apps;
 use rusty_radial_menu::config::{self, Action, Config};
@@ -31,6 +31,8 @@ use rusty_radial_menu::workspace_layout;
 const APP_ID: &str = "io.github.cmihail.RustyRadialMenu";
 const NAMESPACE: &str = "rusty-radial-menu";
 const SPINNER_TIMEOUT_MS: i32 = 200;
+/// Long enough for rusty-de to notice a volume or brightness change.
+const STATUS_REFRESH_DELAY: Duration = Duration::from_millis(300);
 
 struct Surface {
     window: gtk4::ApplicationWindow,
@@ -48,6 +50,7 @@ struct Daemon {
     surface: Option<Surface>,
     ticking: bool,
     clock_running: bool,
+    status_refresh: Option<glib::SourceId>,
     /// Never shown. Its CSS color is the theme's selection color, as the bar uses.
     theme_probe: gtk4::Label,
     warning_probe: gtk4::Label,
@@ -464,6 +467,17 @@ fn connect_scroll(state: &Shared, area: &gtk4::DrawingArea) {
     {
         let state = state.clone();
         scroll.connect_scroll(move |_, _, dy| {
+            let step_command = state
+                .borrow_mut()
+                .menu
+                .as_mut()
+                .and_then(|m| m.scroll_status(dy));
+            if let Some(cmd) = step_command {
+                spawn_shell(&cmd);
+                refresh_statuses_later(&state);
+                ensure_ticking(&state);
+                return glib::Propagation::Stop;
+            }
             let changed = state
                 .borrow_mut()
                 .menu
@@ -587,6 +601,20 @@ fn fetch_statuses(state: &Shared) {
                 .unwrap_or_default();
         },
     );
+}
+
+/// Waits for the last wheel step, since an earlier reply would move the ring back.
+fn refresh_statuses_later(state: &Shared) {
+    let source = {
+        let state = state.clone();
+        glib::timeout_add_local_once(STATUS_REFRESH_DELAY, move || {
+            state.borrow_mut().status_refresh = None;
+            fetch_statuses(&state);
+        })
+    };
+    if let Some(previous) = state.borrow_mut().status_refresh.replace(source) {
+        previous.remove();
+    }
 }
 
 fn current_time() -> String {
@@ -760,6 +788,7 @@ fn activate(app: &gtk4::Application) {
         surface: None,
         ticking: false,
         clock_running: false,
+        status_refresh: None,
         theme_probe: theme_probe("radial-menu-theme-probe"),
         warning_probe: theme_probe("radial-menu-warning-probe"),
         critical_probe: theme_probe("radial-menu-critical-probe"),

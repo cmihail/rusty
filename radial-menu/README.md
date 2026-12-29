@@ -40,9 +40,10 @@ takes Hyprland down.
     Only actions whose program is installed and that are not in the menu yet are offered.
   - Command: adds an empty entry and opens the config file in your editor on its `exec` line. The menu
     reloads the file the next time it opens.
-  - Status icon: notifications, sound, microphone, bluetooth, network or battery, with the icon and
-    color rusty-de's bar shows and a ring for the level (volume, Wi-Fi signal, charge). Sound and
+  - Status icon: notifications, sound, microphone, brightness, bluetooth, network or battery, with the icon and
+    color rusty-de's bar shows and a ring for the level (volume, brightness, Wi-Fi signal, charge). Sound and
     microphone toggle mute, notifications opens its panel, and the rest open the control center.
+    The wheel over sound, microphone or brightness changes its level by 5%. Brightness stops at 5%.
     Read from rusty-de each time the menu opens. Without rusty-de, a plain icon is shown.
   - Launcher: adds universal search (`~/.local/bin/rusty-universal-search-wrapped`), the same
     launcher as the dock. Shown when it is installed and not in the menu yet.
@@ -72,7 +73,7 @@ exec = "alacritty"            # run with sh -c
 label = "Sound"
 icon = "audio-volume-high-symbolic"   # shown when rusty-de is not running
 exec = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
-status = "speaker"            # notifications, speaker, microphone, bluetooth, network or battery
+status = "speaker"            # notifications, speaker, microphone, brightness, bluetooth, network or battery
 ```
 
 Built-in icons: lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power, code, terminal, bell,

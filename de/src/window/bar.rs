@@ -4,8 +4,9 @@ use gtk4::gdk::{Key, ModifierType, Monitor, RGBA};
 use gtk4::graphene::Rect;
 use gtk4::prelude::*;
 use gtk4::{
-    Align, ApplicationWindow, ArrowType, Box, CenterBox, EventControllerKey, Grid, Image, Label,
-    MenuButton, Orientation, Overlay, Popover, PositionType,
+    Align, ApplicationWindow, ArrowType, Box, CenterBox, EventControllerKey, EventControllerScroll,
+    EventControllerScrollFlags, Grid, Image, Label, MenuButton, Orientation, Overlay, Popover,
+    PositionType,
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
@@ -785,6 +786,19 @@ impl Bar {
         overlay
     }
 
+    fn connect_volume_scroll(overlay: &Overlay, step: impl Fn(bool) + 'static) {
+        let scroll = EventControllerScroll::new(
+            EventControllerScrollFlags::VERTICAL | EventControllerScrollFlags::DISCRETE,
+        );
+        scroll.connect_scroll(move |_, _, dy| {
+            if dy != 0.0 {
+                step(dy < 0.0);
+            }
+            glib::Propagation::Stop
+        });
+        overlay.add_controller(scroll);
+    }
+
     fn create_microphone_state(size: i32) -> Overlay {
         let overlay = Overlay::new();
         overlay.set_halign(Align::Start);
@@ -811,6 +825,8 @@ impl Bar {
         }
 
         update_microphone();
+
+        Self::connect_volume_scroll(&overlay, move |up| audio.step_mic_volume(up));
 
         overlay
     }
@@ -841,6 +857,8 @@ impl Bar {
         }
 
         update_speaker();
+
+        Self::connect_volume_scroll(&overlay, move |up| audio.step_volume(up));
 
         overlay
     }

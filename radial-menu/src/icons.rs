@@ -60,6 +60,26 @@ const BUNDLED_ICONS: &[(&str, &[u8])] = &[
         "audio-headset-mic-muted-symbolic",
         include_bytes!("../icons/audio-headset-mic-muted-symbolic.svg"),
     ),
+    (
+        "display-brightness-off-symbolic",
+        include_bytes!("../icons/display-brightness-off-symbolic.svg"),
+    ),
+    (
+        "display-brightness-low-symbolic",
+        include_bytes!("../icons/display-brightness-low-symbolic.svg"),
+    ),
+    (
+        "display-brightness-medium-symbolic",
+        include_bytes!("../icons/display-brightness-medium-symbolic.svg"),
+    ),
+    (
+        "display-brightness-high-symbolic",
+        include_bytes!("../icons/display-brightness-high-symbolic.svg"),
+    ),
+    (
+        "display-brightness-full-symbolic",
+        include_bytes!("../icons/display-brightness-full-symbolic.svg"),
+    ),
 ];
 
 fn load_bundled(name: &str, px: i32) -> Option<ImageSurface> {

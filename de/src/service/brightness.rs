@@ -124,6 +124,10 @@ impl Brightness {
         Object::builder().build()
     }
 
+    pub fn has_screen(&self) -> bool {
+        self.imp().screen_max.get() > 0
+    }
+
     pub fn screen(&self) -> f64 {
         self.imp().screen.get()
     }
@@ -221,7 +225,7 @@ mod imp {
         pub screen: Cell<f64>,
         pub previous_screen: Cell<f64>,
         pub kbd_max: Cell<i32>,
-        screen_max: Cell<i32>,
+        pub screen_max: Cell<i32>,
         pub kbd_device: RefCell<String>,
         _screen_monitor: OnceLock<FileMonitor>,
         _kbd_monitor: OnceLock<FileMonitor>,

@@ -9,6 +9,9 @@ use crate::notifications::opens_notifications;
 pub const NOTIFICATIONS: &str = "notifications";
 pub const BATTERY: &str = "battery";
 
+/// How much one wheel step changes a level, in percent.
+const WHEEL_STEP: f64 = 5.0;
+
 /// One entry of rusty-de's reply: id, icon name, progress, level name and summary.
 pub type StatusEntry = (String, String, f64, String, String);
 
@@ -46,6 +49,61 @@ impl Status {
     pub fn charging(&self) -> bool {
         self.icon.ends_with("-charging-symbolic")
     }
+
+    /// Shows a wheel step before rusty-de reports the new level. Returns the command that sets it.
+    pub fn step(&mut self, control: &Control, up: bool) -> String {
+        let step = if up { WHEEL_STEP } else { -WHEEL_STEP };
+        let percent = (self.progress * control.max + step).clamp(control.min, control.max);
+        self.progress = percent / control.max;
+        self.text = if self.level == Level::Critical {
+            format!("Muted ({percent:.0}%)")
+        } else {
+            format!("{percent:.0}%")
+        };
+        control.command(percent, up)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Target {
+    /// A wpctl node.
+    Volume(&'static str),
+    Brightness,
+}
+
+/// A level the wheel changes, in percent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Control {
+    target: Target,
+    min: f64,
+    /// The percentage at which rusty-de draws the ring full.
+    max: f64,
+}
+
+impl Control {
+    fn command(&self, percent: f64, up: bool) -> String {
+        match self.target {
+            Target::Volume(node) => format!(
+                "wpctl set-volume -l {:.1} {node} {WHEEL_STEP}%{}",
+                self.max / 100.0,
+                if up { '+' } else { '-' }
+            ),
+            // brightnessctl takes its minimum only in device units, so the clamped level is sent.
+            Target::Brightness => format!("brightnessctl -q -c backlight set {percent:.0}%"),
+        }
+    }
+}
+
+/// None for the statuses that only report a level, such as the battery.
+pub fn control(status_id: &str) -> Option<Control> {
+    let (target, min, max) = match status_id {
+        "speaker" => (Target::Volume("@DEFAULT_AUDIO_SINK@"), 0.0, 150.0),
+        "microphone" => (Target::Volume("@DEFAULT_AUDIO_SOURCE@"), 0.0, 100.0),
+        // Some panels turn off at 0.
+        "brightness" => (Target::Brightness, WHEEL_STEP, 100.0),
+        _ => return None,
+    };
+    Some(Control { target, min, max })
 }
 
 /// None without a battery, which rusty-de reports as a charge of 0.

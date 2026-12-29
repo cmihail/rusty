@@ -1,4 +1,5 @@
 use rusty_de::service::brightness::{brightness_with_backend, BrightnessBackend};
+use rusty_de::window::status;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -254,4 +255,40 @@ fn test_mock_backend_directly() {
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[0], 0.75);
     assert_eq!(calls[1], 0.5);
+}
+
+struct NoScreenBackend;
+
+impl BrightnessBackend for NoScreenBackend {
+    fn get_first_device(&self, path: &str) -> String {
+        if path.contains("/leds") {
+            "kbd".to_string()
+        } else {
+            String::new()
+        }
+    }
+
+    fn get_brightness_value(&self, _command: &str, _device: &str, is_screen: bool) -> i32 {
+        if is_screen {
+            0
+        } else {
+            2
+        }
+    }
+
+    fn set_brightness(&self, _percent: f64) {}
+
+    fn set_kbd_brightness(&self, _device: &str, _level: i32) {}
+}
+
+#[test]
+fn test_brightness_status_needs_a_screen() {
+    ensure_gtk_init();
+    let brightness = brightness_with_backend(Box::new(MockBrightnessBackend::with_brightness(80)));
+    let status = status::brightness(&brightness).expect("brightness status");
+    assert_eq!(status.icon, "display-brightness-high-symbolic");
+    assert!((status.progress - 0.8).abs() < f64::EPSILON);
+
+    let brightness = brightness_with_backend(Box::new(NoScreenBackend));
+    assert_eq!(status::brightness(&brightness), None);
 }

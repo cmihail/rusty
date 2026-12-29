@@ -565,3 +565,82 @@ fn hub_ring_is_filled_up_to_the_battery_charge() {
     assert_eq!(m.mode(), Mode::Settings);
     assert_eq!(hub_pixel(&mut m, 27, 0), plain);
 }
+
+fn status_menu(id: &str, progress: f64, level: Level) -> Menu {
+    let mut m = Menu::new(Style::default());
+    m.actions = vec![Action {
+        status: id.into(),
+        ..action("Status", "terminal", "cmd")
+    }];
+    m.statuses.insert(
+        id.into(),
+        Status {
+            icon: "terminal".into(),
+            progress,
+            level,
+            text: String::new(),
+        },
+    );
+    m.open(Point::new(960.0, 540.0), MON, 0.0);
+    m.tick(1000.0);
+    m
+}
+
+#[test]
+fn wheel_over_the_sound_entry_steps_its_volume() {
+    let mut m = status_menu("speaker", 0.3, Level::Normal);
+    assert_eq!(m.scroll_status(-1.0), None);
+
+    m.pointer_move(m.slot_pos(0));
+    assert_eq!(
+        m.scroll_status(-1.0).as_deref(),
+        Some("wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+")
+    );
+    assert_eq!(m.statuses["speaker"].text, "50%");
+    assert!((m.statuses["speaker"].progress - 50.0 / 150.0).abs() < 1e-9);
+    assert_eq!(
+        m.scroll_status(1.0).as_deref(),
+        Some("wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%-")
+    );
+    assert_eq!(m.statuses["speaker"].text, "45%");
+    assert!(m.visible() && !m.closing());
+}
+
+#[test]
+fn wheel_keeps_the_microphone_within_its_limit_and_muted() {
+    let mut m = status_menu("microphone", 0.98, Level::Critical);
+    m.pointer_move(m.slot_pos(0));
+    assert_eq!(
+        m.scroll_status(-1.0).as_deref(),
+        Some("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SOURCE@ 5%+")
+    );
+    assert_eq!(m.statuses["microphone"].text, "Muted (100%)");
+    assert_eq!(m.statuses["microphone"].progress, 1.0);
+}
+
+#[test]
+fn wheel_over_the_brightness_entry_never_turns_the_screen_off() {
+    let mut m = status_menu("brightness", 0.7, Level::Normal);
+    m.pointer_move(m.slot_pos(0));
+    assert_eq!(
+        m.scroll_status(-1.0).as_deref(),
+        Some("brightnessctl -q -c backlight set 75%")
+    );
+    assert_eq!(m.statuses["brightness"].text, "75%");
+    for _ in 0..30 {
+        m.scroll_status(1.0);
+    }
+    assert_eq!(
+        m.scroll_status(1.0).as_deref(),
+        Some("brightnessctl -q -c backlight set 5%")
+    );
+    assert_eq!(m.statuses["brightness"].text, "5%");
+}
+
+#[test]
+fn wheel_ignores_statuses_that_only_report_a_level() {
+    let mut m = status_menu("battery", 0.5, Level::Normal);
+    m.pointer_move(m.slot_pos(0));
+    assert_eq!(m.scroll_status(-1.0), None);
+    assert_eq!(m.statuses["battery"].progress, 0.5);
+}

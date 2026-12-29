@@ -13,7 +13,7 @@ pub struct Action {
     #[serde(default)]
     pub exec: String,
     /// The rusty-de status drawn in place of the icon: notifications, speaker, microphone,
-    /// bluetooth, network or battery. Empty for a plain icon.
+    /// brightness, bluetooth, network or battery. Empty for a plain icon.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub status: String,
 }
@@ -62,7 +62,7 @@ const HEADER: &str = "\
 # lock, suspend, logout, screenshot, pipette, mute, overview, close-window, restart, power,
 # code, terminal, bell, layout-tiling, layout-scrolling.
 # status: a live rusty-de icon with a level ring instead of icon: notifications, speaker,
-# microphone, bluetooth, network, battery.
+# microphone, brightness, bluetooth, network, battery.
 
 ";
 

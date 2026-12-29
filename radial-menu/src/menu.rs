@@ -16,7 +16,7 @@ use crate::notifications::{badge_text, opens_notifications};
 use crate::presets::{
     builtin_icon, installed, launcher_preset, status_presets, system_presets, Preset,
 };
-use crate::status::{battery, status_id, Level, Status};
+use crate::status::{battery, control, status_id, Level, Status};
 use crate::trigger::{other_chord, BUTTON_CHOICES};
 use crate::workspace_layout::{WorkspaceLayout, TOGGLE_EXEC};
 
@@ -444,7 +444,7 @@ impl Menu {
                     SlotItem::new("App", "pick an installed app", "apps"),
                     SlotItem::new("System action", "lock, suspend, screenshot", "power"),
                     SlotItem::new("Command", "opens the actions file in your editor", "code"),
-                    SlotItem::new("Status icon", "sound, microphone, battery", "gauge"),
+                    SlotItem::new("Status icon", "sound, brightness, battery", "gauge"),
                 ];
                 if let Some(a) = self.available_launcher() {
                     items.push(SlotItem::new(&a.label, "universal search", &a.icon));
@@ -985,6 +985,23 @@ impl Menu {
             self.pointer_move(self.pointer);
         }
         changed
+    }
+
+    /// Steps the level of the entry under the pointer. Returns the command that sets it, or None
+    /// when the wheel does not change that entry.
+    pub fn scroll_status(&mut self, delta: f64) -> Option<String> {
+        if !self.visible || self.closing || self.mode != Mode::Main || self.drag.is_some() {
+            return None;
+        }
+        let Hit::Slot(i) = self.hover else {
+            return None;
+        };
+        if delta == 0.0 {
+            return None;
+        }
+        let id = status_id(self.actions.get(i)?)?;
+        let control = control(id)?;
+        Some(self.statuses.get_mut(id)?.step(&control, delta < 0.0))
     }
 
     fn ensure_apps(&mut self) {

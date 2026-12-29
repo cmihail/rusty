@@ -158,54 +158,64 @@ pub fn system_presets() -> Vec<Preset> {
     ]
 }
 
+const CONTROL_CENTER: &str = "rusty-de --toggle-control-center";
+
+/// Status, label, icon and command of each status preset.
+const STATUS_PRESETS: &[(&str, &str, &str, &str)] = &[
+    (
+        "notifications",
+        "Notifications",
+        "preferences-system-notifications-symbolic",
+        "rusty-de --toggle-notifications",
+    ),
+    (
+        "speaker",
+        "Sound",
+        "audio-volume-high-symbolic",
+        "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    ),
+    (
+        "microphone",
+        "Microphone",
+        "microphone-sensitivity-high-symbolic",
+        "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
+    ),
+    (
+        "brightness",
+        "Brightness",
+        "display-brightness-high-symbolic",
+        CONTROL_CENTER,
+    ),
+    (
+        "bluetooth",
+        "Bluetooth",
+        "bluetooth-active-symbolic",
+        CONTROL_CENTER,
+    ),
+    (
+        "network",
+        "Network",
+        "network-transmit-receive-symbolic",
+        CONTROL_CENTER,
+    ),
+    (
+        "battery",
+        "Battery",
+        "battery-level-100-symbolic",
+        CONTROL_CENTER,
+    ),
+];
+
 /// Live icons drawn from rusty-de's state. Their icons show until rusty-de answers.
 pub fn status_presets() -> Vec<Preset> {
-    const CONTROL_CENTER: &str = "rusty-de --toggle-control-center";
-    [
-        (
-            "notifications",
-            "Notifications",
-            "preferences-system-notifications-symbolic",
-            "rusty-de --toggle-notifications",
-        ),
-        (
-            "speaker",
-            "Sound",
-            "audio-volume-high-symbolic",
-            "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
-        ),
-        (
-            "microphone",
-            "Microphone",
-            "microphone-sensitivity-high-symbolic",
-            "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
-        ),
-        (
-            "bluetooth",
-            "Bluetooth",
-            "bluetooth-active-symbolic",
-            CONTROL_CENTER,
-        ),
-        (
-            "network",
-            "Network",
-            "network-transmit-receive-symbolic",
-            CONTROL_CENTER,
-        ),
-        (
-            "battery",
-            "Battery",
-            "battery-level-100-symbolic",
-            CONTROL_CENTER,
-        ),
-    ]
-    .into_iter()
-    .map(|(status, label, icon, exec)| {
-        let mut p = preset(label, icon, exec, "rusty-de");
-        p.action.status = status.into();
-        p
-    })
-    .collect()
+    STATUS_PRESETS
+        .iter()
+        .map(|&(status, label, icon, exec)| {
+            let mut p = preset(label, icon, exec, "rusty-de");
+            p.action.status = status.into();
+            p
+        })
+        .collect()
 }
 
 pub fn installed(requires: &str) -> bool {

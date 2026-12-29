@@ -7,6 +7,7 @@ use gtk4::Widget;
 use crate::service::audio::Audio;
 use crate::service::battery::{Battery, BatteryState};
 use crate::service::bluetooth::Bluetooth;
+use crate::service::brightness::Brightness;
 use crate::service::network::{Network, NetworkState, NetworkType};
 use crate::service::notifications::Notifications;
 use crate::window::status_tooltip::{
@@ -165,6 +166,15 @@ pub fn battery(battery: &Battery) -> Status {
     }
 }
 
+/// None without a screen whose backlight can be set.
+pub fn brightness(brightness: &Brightness) -> Option<Status> {
+    brightness.has_screen().then(|| Status {
+        icon: brightness.icon_name(),
+        progress: brightness.screen(),
+        level: Level::Normal,
+    })
+}
+
 /// `count` is the number shown to the user, 0 under do not disturb.
 pub fn notifications(count: usize, dont_disturb: bool) -> Status {
     Status {
@@ -213,6 +223,12 @@ fn entry(id: &str, status: Status, text: String) -> StatusEntry {
     )
 }
 
+fn brightness_entry() -> Option<StatusEntry> {
+    let screen = Brightness::instance();
+    let text = format!("{:.0}%", screen.screen() * 100.0);
+    brightness(&screen).map(|status| entry("brightness", status, text))
+}
+
 /// Every status. Must run on the GTK thread, where the services live.
 pub fn all() -> Vec<StatusEntry> {
     let notifs = Notifications::instance();
@@ -222,7 +238,7 @@ pub fn all() -> Vec<StatusEntry> {
     let bt = Bluetooth::instance();
     let bat = Battery::instance();
     let net = Network::instance();
-    vec![
+    let mut entries = vec![
         entry(
             "notifications",
             notifications(count, dnd),
@@ -257,5 +273,7 @@ pub fn all() -> Vec<StatusEntry> {
             battery(&bat),
             summary(&battery_text(bat.percentage(), 0, 0)),
         ),
-    ]
+    ];
+    entries.extend(brightness_entry());
+    entries
 }
